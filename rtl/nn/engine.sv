@@ -45,7 +45,6 @@ module nn_engine (
   logic [ 1:0] py, px;   // pool cell 0..3
   logic        half;     // 0: rows 0..2, 1: rows 3..5
   logic [ 3:0] ty, tx;   // 10x10 tile load 0..9
-  logic [ 6:0] tile_idx; // 0..99
   logic [ 2:0] ky, kx;   // 5x5 kernel 0..4
   logic [ 2:0] ky_mac, kx_mac;  // 1-cycle delayed tap aligned with w_data
   logic [ 1:0] pool_r;   // row 0..2 during maxpool reduction
@@ -247,7 +246,6 @@ module nn_engine (
       half      <= 1'b0;
       ty        <= 4'd0;
       tx        <= 4'd0;
-      tile_idx  <= 7'd0;
       ky        <= 3'd0;
       kx        <= 3'd0;
       ky_mac    <= 3'd0;
@@ -271,7 +269,6 @@ module nn_engine (
             half     <= 1'b0;
             ty       <= 4'd0;
             tx       <= 4'd0;
-            tile_idx <= 7'd0;
             ky       <= 3'd0;
             kx       <= 3'd0;
             pool_r   <= 2'd0;
@@ -286,14 +283,12 @@ module nn_engine (
         end
 
         S_TILE_PRIME: begin
-          tile_idx <= 7'd0;
           tx       <= 4'd1;
           state    <= S_TILE_LOAD;
         end
 
         S_TILE_LOAD: begin
-          tile[tile_idx] <= px_data;
-          tile_idx       <= tile_idx + 7'd1;
+          tile <= {px_data, tile[99:1]};
           if (ty == 4'd9 && tx == 4'd9) begin
             state <= S_TILE_LAST;
           end else if (tx == 4'd9) begin
@@ -305,7 +300,7 @@ module nn_engine (
         end
 
         S_TILE_LAST: begin
-          tile[tile_idx] <= px_data;
+          tile           <= {px_data, tile[99:1]};
           oc             <= 5'd0;
           half           <= 1'b0;
           ky             <= 3'd0;
