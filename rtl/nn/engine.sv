@@ -95,7 +95,6 @@ module nn_engine (
 
   // model shifts are [7, 7, 7], matching requant.sv
   logic                        mac_en, mac_clr;
-  logic        [          7:0] mac_a;
   logic signed [ACC_WIDTH-1:0] acc_out;
   logic signed [         15:0] y;
 
@@ -107,7 +106,7 @@ module nn_engine (
       .clk    (clk),
       .en     (mac_en),
       .clr_acc(mac_clr),
-      .a      (mac_a),
+      .a      (act_rd_data),
       .b      (w_data),
       .acc_out(acc_out)
   );
@@ -140,22 +139,18 @@ module nn_engine (
         w_addr      = {9'b0, oc} * 14'd25 + {11'b0, ky} * 14'd5 + {11'b0, kx};
         b_addr      = {1'b0, oc};
         act_rd_addr = 9'd0;
-        // 1-bit pixel as 0 or 128 (scale 2^-7)
-        mac_a       = {px_data, 7'b0};
         last_tap    = (ky == 3'd4) && (kx == 3'd4);
       end
       2'd1: begin
         w_addr      = W_OFF_FC1 + {9'b0, n} * 14'd320 + {5'b0, i};
         b_addr      = B_OFF_FC1 + {1'b0, n};
         act_rd_addr = i;
-        mac_a       = act_rd_data;
         last_tap    = (i == 9'd319);
       end
       default: begin
         w_addr      = W_OFF_FC2 + {9'b0, n} * 14'd24 + {5'b0, i};
         b_addr      = B_OFF_FC2 + {1'b0, n};
         act_rd_addr = ACT_FC1 + i;
-        mac_a       = act_rd_data;
         last_tap    = (i == 9'd23);
       end
     endcase
