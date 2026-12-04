@@ -24,8 +24,11 @@ module nn_engine (
   localparam logic [ 5:0] B_OFF_FC2 = 6'd44;
   localparam logic [ 8:0] ACT_FC1   = 9'd320;  // 0..319: conv+pool, 320..343: fc1
 
-  typedef enum logic [2:0] {
+  typedef enum logic [3:0] {
     S_IDLE,
+    S_TILE_PRIME,  // prefetch pixel 0 of 10x10 patch
+    S_TILE_LOAD,   // load 10x10 binary patch into tile
+    S_TILE_LAST,   // capture final pixel 99
     S_PRIME,  // prefetch tap 0 (1-cycle rom/ram latency)
     S_MAC,    // mac taps 0..k-2 while fetching 1..k-1
     S_WAIT,   // mac final tap k-1
@@ -37,12 +40,18 @@ module nn_engine (
   logic [1:0] layer;
   logic first_mac;
 
-  // layer 0 counters
-  logic [4:0] oc;       // filter 0..19
-  logic [1:0] py, px;   // pool cell 0..3
-  logic [2:0] my, mx;   // 6x6 pool offset 0..5
-  logic [2:0] ky, kx;   // 5x5 kernel 0..4
-  logic [7:0] pool_max;
+  // layer 0 counters and 18-lane (3x6 half-tile) parallel conv state
+  logic [ 4:0] oc;       // filter 0..19
+  logic [ 1:0] py, px;   // pool cell 0..3
+  logic        half;     // 0: rows 0..2, 1: rows 3..5
+  logic [ 3:0] ty, tx;   // 10x10 tile load 0..9
+  logic [ 6:0] tile_idx; // 0..99
+  logic [ 2:0] ky, kx;   // 5x5 kernel 0..4
+  logic [ 2:0] ky_mac, kx_mac;  // 1-cycle delayed tap aligned with w_data
+  logic [ 1:0] pool_r;   // row 0..2 during maxpool reduction
+  logic [99:0] tile;
+  logic signed [12:0] conv_acc[0:17];
+  logic signed [12:0] pool_max;
 
   // fc counters
   logic [4:0] n;
@@ -114,14 +123,17 @@ module nn_engine (
   logic signed [15:0] best;
 
   logic [4:0] img_y, img_x;
-  logic [7:0] next_pool_max;
+  logic signed [12:0] row_max, next_pool_max;
+  logic signed [16:0] conv_sum;
+  logic [7:0] pool_out;
   logic       last_tap;
+  int c_idx;
 
   // compute read/write addresses, mac inputs, and pool max for the current cycle
   always_comb begin
     // valid 5x5 stays in 0..27, no padding needed
-    img_y   = {1'b0, py, 2'b00} + {2'b00, py, 1'b0} + {2'b00, my} + {2'b00, ky};  // py*6 + my + ky
-    img_x   = {1'b0, px, 2'b00} + {2'b00, px, 1'b0} + {2'b00, mx} + {2'b00, kx};  // px*6 + mx + kx
+    img_y   = {1'b0, py, 2'b00} + {2'b00, py, 1'b0} + {1'b0, ty};  // py*6 + ty
+    img_x   = {1'b0, px, 2'b00} + {2'b00, px, 1'b0} + {1'b0, tx};  // px*6 + tx
     px_addr = {5'b0, img_y} * 10'd28 + {5'b0, img_x};
 
     case (layer)
@@ -149,25 +161,76 @@ module nn_engine (
       end
     endcase
 
-    mac_en  = (state == S_MAC) || (state == S_WAIT);
+    mac_en  = (layer != 2'd0) && ((state == S_MAC) || (state == S_WAIT));
     mac_clr = (state == S_MAC) && first_mac;
 
-    // on-the-fly 6x6 maxpool
-    if (my == 3'd0 && mx == 3'd0) next_pool_max = y[7:0];
-    else next_pool_max = (y[7:0] > pool_max) ? y[7:0] : pool_max;
+    // max raw accumulators first, then add bias and clamp once (monotonic)
+    row_max = conv_acc[pool_r * 6];
+    for (c_idx = 1; c_idx < 6; c_idx = c_idx + 1) begin
+      if (conv_acc[pool_r * 6 + c_idx] > row_max) row_max = conv_acc[pool_r * 6 + c_idx];
+    end
+    if (!half && pool_r == 2'd0) next_pool_max = row_max;
+    else next_pool_max = (row_max > pool_max) ? row_max : pool_max;
+
+    conv_sum = {{4{next_pool_max[12]}}, next_pool_max} + {b_data[15], b_data};
+    if (conv_sum < 17'sd0) pool_out = 8'd0;
+    else if (conv_sum > 17'sd255) pool_out = 8'd255;
+    else pool_out = conv_sum[7:0];
 
     act_we      = 1'b0;
     act_wr_addr = 9'd0;
     act_wr_data = 8'd0;
     if (state == S_WRITE) begin
-      if (layer == 2'd0 && my == 3'd5 && mx == 3'd5) begin
+      if (layer == 2'd0 && half && pool_r == 2'd2) begin
         act_we      = 1'b1;
         act_wr_addr = {oc, py, px};
-        act_wr_data = next_pool_max;
+        act_wr_data = pool_out;
       end else if (layer == 2'd1) begin
         act_we      = 1'b1;
         act_wr_addr = ACT_FC1 + {4'b0, n};
         act_wr_data = y[7:0];
+      end
+    end
+  end
+
+  // shared row select + 18-lane conditional adds for layer 0 (1-bit input cancels >>> 7)
+  logic signed [12:0] w_ext;
+  logic [3:0] tile_row_base;
+  logic [9:0] cur_row[0:2];
+  logic px_bit;
+  int r_sel, r_idx, col_idx;
+
+  assign w_ext         = {{5{w_data[7]}}, w_data};
+  assign tile_row_base = (half ? 4'd3 : 4'd0) + {1'b0, ky_mac};
+
+  always_comb begin
+    for (r_sel = 0; r_sel < 3; r_sel = r_sel + 1) begin
+      case (tile_row_base + r_sel[3:0])
+        4'd0: cur_row[r_sel] = tile[ 9: 0];
+        4'd1: cur_row[r_sel] = tile[19:10];
+        4'd2: cur_row[r_sel] = tile[29:20];
+        4'd3: cur_row[r_sel] = tile[39:30];
+        4'd4: cur_row[r_sel] = tile[49:40];
+        4'd5: cur_row[r_sel] = tile[59:50];
+        4'd6: cur_row[r_sel] = tile[69:60];
+        4'd7: cur_row[r_sel] = tile[79:70];
+        4'd8: cur_row[r_sel] = tile[89:80];
+        default: cur_row[r_sel] = tile[99:90];
+      endcase
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    if (layer == 2'd0 && (state == S_MAC || state == S_WAIT)) begin
+      for (r_idx = 0; r_idx < 3; r_idx = r_idx + 1) begin
+        for (col_idx = 0; col_idx < 6; col_idx = col_idx + 1) begin
+          px_bit = cur_row[r_idx][col_idx[3:0] + {1'b0, kx_mac}];
+          if (state == S_MAC && first_mac) begin
+            conv_acc[r_idx * 6 + col_idx] <= px_bit ? w_ext : 13'sd0;
+          end else if (px_bit) begin
+            conv_acc[r_idx * 6 + col_idx] <= conv_acc[r_idx * 6 + col_idx] + w_ext;
+          end
+        end
       end
     end
   end
@@ -181,11 +244,17 @@ module nn_engine (
       oc        <= 5'd0;
       py        <= 2'd0;
       px        <= 2'd0;
-      my        <= 3'd0;
-      mx        <= 3'd0;
+      half      <= 1'b0;
+      ty        <= 4'd0;
+      tx        <= 4'd0;
+      tile_idx  <= 7'd0;
       ky        <= 3'd0;
       kx        <= 3'd0;
-      pool_max  <= 8'd0;
+      ky_mac    <= 3'd0;
+      kx_mac    <= 3'd0;
+      pool_r    <= 2'd0;
+      pool_max  <= 13'sd0;
+      tile      <= '0;
       n         <= 5'd0;
       i         <= 9'd0;
       best      <= 16'sd0;
@@ -199,30 +268,70 @@ module nn_engine (
             oc       <= 5'd0;
             py       <= 2'd0;
             px       <= 2'd0;
-            my       <= 3'd0;
-            mx       <= 3'd0;
+            half     <= 1'b0;
+            ty       <= 4'd0;
+            tx       <= 4'd0;
+            tile_idx <= 7'd0;
             ky       <= 3'd0;
             kx       <= 3'd0;
-            pool_max <= 8'd0;
+            pool_r   <= 2'd0;
+            pool_max <= 13'sd0;
             n        <= 5'd0;
             i        <= 9'd0;
             best     <= 16'sd0;
             digit    <= 4'd0;
             scores   <= '0;
-            state    <= S_PRIME;
+            state    <= S_TILE_PRIME;
           end
+        end
+
+        S_TILE_PRIME: begin
+          tile_idx <= 7'd0;
+          tx       <= 4'd1;
+          state    <= S_TILE_LOAD;
+        end
+
+        S_TILE_LOAD: begin
+          tile[tile_idx] <= px_data;
+          tile_idx       <= tile_idx + 7'd1;
+          if (ty == 4'd9 && tx == 4'd9) begin
+            state <= S_TILE_LAST;
+          end else if (tx == 4'd9) begin
+            tx <= 4'd0;
+            ty <= ty + 4'd1;
+          end else begin
+            tx <= tx + 4'd1;
+          end
+        end
+
+        S_TILE_LAST: begin
+          tile[tile_idx] <= px_data;
+          oc             <= 5'd0;
+          half           <= 1'b0;
+          ky             <= 3'd0;
+          kx             <= 3'd0;
+          state          <= S_PRIME;
         end
 
         S_PRIME: begin
           // tap 0 latched on this edge
           first_mac <= 1'b1;
-          if (layer == 2'd0) kx <= 3'd1;
-          else i <= 9'd1;
+          if (layer == 2'd0) begin
+            ky_mac <= 3'd0;
+            kx_mac <= 3'd0;
+            kx     <= 3'd1;
+          end else begin
+            i <= 9'd1;
+          end
           state <= S_MAC;
         end
 
         S_MAC: begin
           first_mac <= 1'b0;
+          if (layer == 2'd0) begin
+            ky_mac <= ky;
+            kx_mac <= kx;
+          end
           if (last_tap) begin
             state <= S_WAIT;
           end else if (layer == 2'd0) begin
@@ -238,38 +347,40 @@ module nn_engine (
         end
 
         S_WAIT: begin
-          state <= S_WRITE;
+          pool_r <= 2'd0;
+          state  <= S_WRITE;
         end
 
         S_WRITE: begin
           if (layer == 2'd0) begin
             pool_max <= next_pool_max;
-            ky       <= 3'd0;
-            kx       <= 3'd0;
-            if (mx < 3'd5) begin
-              mx    <= mx + 3'd1;
-              state <= S_PRIME;
+            if (pool_r < 2'd2) begin
+              pool_r <= pool_r + 2'd1;
             end else begin
-              mx <= 3'd0;
-              if (my < 3'd5) begin
-                my    <= my + 3'd1;
+              ky <= 3'd0;
+              kx <= 3'd0;
+              if (!half) begin
+                half  <= 1'b1;
                 state <= S_PRIME;
               end else begin
-                my <= 3'd0;
-                if (px < 2'd3) begin
-                  px    <= px + 2'd1;
+                half <= 1'b0;
+                if (oc < 5'd19) begin
+                  oc    <= oc + 5'd1;
                   state <= S_PRIME;
                 end else begin
-                  px <= 2'd0;
-                  if (py < 2'd3) begin
-                    py    <= py + 2'd1;
-                    state <= S_PRIME;
+                  oc <= 5'd0;
+                  ty <= 4'd0;
+                  tx <= 4'd0;
+                  if (px < 2'd3) begin
+                    px    <= px + 2'd1;
+                    state <= S_TILE_PRIME;
                   end else begin
-                    py <= 2'd0;
-                    if (oc < 5'd19) begin
-                      oc    <= oc + 5'd1;
-                      state <= S_PRIME;
+                    px <= 2'd0;
+                    if (py < 2'd3) begin
+                      py    <= py + 2'd1;
+                      state <= S_TILE_PRIME;
                     end else begin
+                      py    <= 2'd0;
                       layer <= 2'd1;
                       n     <= 5'd0;
                       i     <= 9'd0;
