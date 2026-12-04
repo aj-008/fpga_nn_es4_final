@@ -1,0 +1,15 @@
+_build/
+build/
+*.vcd
+*.out
+*.json
+*.asc
+*.bin
+*.fs
+
+data/
+__pycache__/
+*.pyc
+.venv/
+
+.DS_Store
