@@ -6,7 +6,7 @@ module requant (
 );
   logic signed [19:0] t;
   always_comb begin
-    t = ((acc + 64) >>> 7) + bias;
+    t = ((acc + 20'sd64) >>> 7) + $signed({{4{bias[15]}}, bias});
     if (!relu) y = t[15:0];
     else if (t < 0) y = '0;
     else if (t > 255) y = 16'd255;

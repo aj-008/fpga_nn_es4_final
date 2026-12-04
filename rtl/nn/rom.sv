@@ -3,7 +3,7 @@
 module rom #(
     parameter int WIDTH = 8,
     parameter int DEPTH = 8320,
-    parameter string FILE = "mem/w.mem"
+    parameter FILE = "mem/w.mem"
 ) (
     input logic clk,
     input logic [$clog2(DEPTH)-1:0] addr,  // ceiling of log_2(N)
