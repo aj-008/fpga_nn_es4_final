@@ -1,0 +1,10 @@
+# Charles: Arcade Joystick + 3 Pushbuttons (wired to GND, internal pull-ups enabled)
+# Avoids onboard RGB LED pins (39, 40, 41) and SPI flash pins (14, 15, 16, 17).
+
+set_io -pullup yes joy_up_raw       23
+set_io -pullup yes joy_down_raw     25
+set_io -pullup yes joy_left_raw     26
+set_io -pullup yes joy_right_raw    27
+set_io -pullup yes btn_paint_raw    32
+set_io -pullup yes btn_classify_raw 35
+set_io -pullup yes btn_clear_raw    31
