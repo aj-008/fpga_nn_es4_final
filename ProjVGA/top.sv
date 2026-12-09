@@ -39,7 +39,7 @@ endmodule
 module patterngen (
     input logic clk, cursor,
     input logic [3:0] prednum, score,
-    input logic [width-1:0] column, row,
+    input logic [9:0] column, row,
     output logic [5:0] rgb
 );
     logic [5:0] canrgb, numrgb, barrgb;
