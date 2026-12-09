@@ -36,7 +36,7 @@ module curcheck(
     end
 endmodule
 
-module patterngen #(parameter width= 10) (
+module patterngen (
     input logic clk, cursor,
     input logic [3:0] prednum, score,
     input logic [width-1:0] column, row,
