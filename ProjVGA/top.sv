@@ -45,10 +45,10 @@ module patterngen (
     logic [5:0] canrgb, numrgb, barrgb;
     numdisplay numinst(.clk(clk), .prednum(prednum), .xpos(column), .ypos(row), .rgb(numrgb));
     scoredisplay scoreinst(.clk(clk), .score(score), .xpos(column), .rgb(barrgb));
+    assign canrgb = 6'b000000;
 
     always_ff @(posedge clk) begin
         // TODO: COPY THE CANVAS FROM MEMORY TO PATTERNGEN, TEMP BLACK OUTPUT
-        canrgb <= 6'b000000;
         if (column < 10'd392 & row < 10'd392)begin
             if (cursor) rgb <= 6'b000011;
             else rgb <= canrgb;
