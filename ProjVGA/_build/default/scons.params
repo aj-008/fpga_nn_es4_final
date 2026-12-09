@@ -1,0 +1,49 @@
+timestamp: "09153720101"
+fpga_definition {
+  arch: ice40
+  vendor_part: "ICE40UP5K-SG48"
+  size: "5k"
+  ice40_params {
+    nextpnr_type: "up5k"
+    nextpnr_package: "sg48"
+  }
+}
+verbosity {
+  all: false
+  synth: false
+  pnr: false
+}
+environment {
+  platform_id: "windows-amd64"
+  terminal_mode: FORCE_TERMINAL
+  theme_name: "light"
+  yosys_path: "C:\\Users\\Onyx2\\.apio\\packages\\oss-cad-suite\\share\\yosys"
+  trellis_path: "C:\\Users\\Onyx2\\.apio\\packages\\oss-cad-suite\\share\\trellis"
+  scons_shell_id: "cmd"
+  xilinx_prjxray_db_path: "C:\\Users\\Onyx2\\.apio\\packages\\openxc7\\share\\nextpnr\\external\\prjxray-db"
+  tools_env_mutations {
+    add_to_path: "C:\\Users\\Onyx2\\.apio\\packages\\oss-cad-suite\\bin"
+    add_to_path: "C:\\Users\\Onyx2\\.apio\\packages\\oss-cad-suite\\lib"
+    add_to_path: "C:\\Users\\Onyx2\\.apio\\packages\\openxc7\\bin"
+    add_to_path: "C:\\Users\\Onyx2\\.apio\\packages\\openxc7\\lib"
+    add_to_path: "C:\\Users\\Onyx2\\.apio\\packages\\verible\\bin"
+    add_to_path: "C:\\Users\\Onyx2\\.apio\\packages\\drivers\\bin"
+    add_to_path: "C:\\Users\\Onyx2\\.apio\\packages\\graphviz\\bin"
+    delete_env_var: "PYTHONPATH"
+    delete_env_var: "PYTHONHOME"
+    add_env_vars {
+      name: "OPENFPGALOADER_SOJ_DIR"
+      value: "C:\\Users\\Onyx2\\.apio\\packages\\oss-cad-suite\\share\\openFPGALoader"
+    }
+    add_env_vars {
+      name: "VERILATOR_ROOT"
+      value: "C:\\Users\\Onyx2\\.apio\\packages\\oss-cad-suite\\share\\verilator"
+    }
+    pyinstaller_linux_fix: false
+  }
+}
+apio_env_params {
+  env_name: "default"
+  board_id: "upduino31"
+  top_module: "display"
+}
