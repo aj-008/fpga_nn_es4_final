@@ -1,4 +1,4 @@
-timestamp: "09153720101"
+timestamp: "11170647372"
 fpga_definition {
   arch: ice40
   vendor_part: "ICE40UP5K-SG48"
@@ -7,11 +7,6 @@ fpga_definition {
     nextpnr_type: "up5k"
     nextpnr_package: "sg48"
   }
-}
-verbosity {
-  all: false
-  synth: false
-  pnr: false
 }
 environment {
   platform_id: "windows-amd64"
@@ -46,4 +41,9 @@ apio_env_params {
   env_name: "default"
   board_id: "upduino31"
   top_module: "display"
+}
+target {
+  upload {
+    programmer_cmd: "iceprog -d d:1/18 $SOURCE"
+  }
 }
