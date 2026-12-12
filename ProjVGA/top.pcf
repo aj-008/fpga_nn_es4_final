@@ -1,7 +1,7 @@
 #Inputs
 set_io -pullup yes osc 20
-set_io -pullup yes rst 23
-
+set_io -pullup yes sw 36
+ 
 # Outputs
 set_io hsync 46
 set_io vsync 2

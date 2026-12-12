@@ -5,6 +5,7 @@ outside of the borders. */
 // Module that instantiates the proper number module depending on predicted
 // number from neural network.
 // 
+//  Number display borders: 452<=x<580; 60<=y<188
 //  Modules from vga_assets1.sv now implemented directly into numdisplay module.
 module numdisplay (
     input logic clk,
@@ -36,9 +37,9 @@ module numdisplay (
                     else if (ypos < 10'd120 & xpos < 10'd460) rgb = 6'b111111;
                     else if (ypos >= 10'd128 & xpos >= 10'd572) rgb = 6'b111111;
                     else rgb <= 6'b000000; 
-            4'd6:   if (ypos < 10'd68 | (ypos >= 10'd120 & ypos < 10'd128) | ypos >= 10'd180) rgb = 6'b111111;
-                    else if (ypos < 10'd120 & xpos < 10'd460) rgb = 6'b111111;
+            4'd6:   if (xpos < 10'd460) rgb = 6'b111111;
                     else if (ypos >= 10'd128 & xpos >= 10'd572) rgb = 6'b111111;
+                    else if(ypos < 10'd68 | (ypos >= 10'd120 & ypos < 10'd128) | ypos >= 10'd180) rgb = 6'b111111;
                     else rgb <= 6'b000000; 
             4'd7:   if (ypos < 10'd68 & xpos < 10'd548) rgb = 6'b111111;
                     else if (xpos >= 10'd540 & xpos < 10'd548) rgb = 6'b111111;
@@ -74,8 +75,8 @@ module scoredisplay (
                 else if (score >= 4'd3 & xpos >= 10'd461 & xpos < 10'd471) rgb <= 6'b111111;
                 else rgb <= 6'b000000;
             end else begin // 2 on the right
-                if (score >= 4'd4 & xpos < 10'd471) rgb <= 6'b111111;
-                else if (score >= 4'd5 & xpos >= 10'd481 & xpos < 10'd491) rgb <= 6'b111111;
+                if (score >= 4'd4 & xpos < 10'd491) rgb <= 6'b111111;
+                else if (score >= 4'd5 & xpos >= 10'd501 & xpos < 10'd511) rgb <= 6'b111111;
                 else rgb <= 6'b000000;
             end
         end else begin //5 on the right
@@ -92,9 +93,3 @@ module scoredisplay (
         end
     end
 endmodule
-
-
-/* Status:
-Status Borders: 10<=x<60; 411<=y<461
-Module 
-*/

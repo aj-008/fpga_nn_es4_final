@@ -1,4 +1,4 @@
-timestamp: "11170647372"
+timestamp: "11195140917"
 fpga_definition {
   arch: ice40
   vendor_part: "ICE40UP5K-SG48"
@@ -44,6 +44,6 @@ apio_env_params {
 }
 target {
   upload {
-    programmer_cmd: "iceprog -d d:1/18 $SOURCE"
+    programmer_cmd: "iceprog -d d:1/19 $SOURCE"
   }
 }
