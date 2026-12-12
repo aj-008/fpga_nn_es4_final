@@ -1,6 +1,8 @@
 #Inputs
 set_io -pullup yes osc 20
 set_io -pullup yes sw 36
+set_io -pullup yes mouse_clk 28
+set_io -pullup yes mouse_data 38
  
 # Outputs
 set_io hsync 46
