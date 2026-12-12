@@ -1,8 +1,10 @@
-module mouse_reader(
+module mouse_reader #(
+  parameter CLK_HZ = 100_000_000 // set this to your fpga clock!
+) (
   input logic clk,
   input logic rst,
-  input logic mouse_clk,
-  input logic mouse_data,
+  inout wire mouse_clk,  // inout bc we have to talk to the mouse too
+  inout wire mouse_data,
   output logic btn_left,
   output logic btn_right,
   output logic btn_middle,
@@ -10,23 +12,38 @@ module mouse_reader(
   output logic signed [8:0] dy,
   output logic update
 );
-  
-  logic clk_s1, clk_s2, clk_prev;
+
+  localparam int T_POWER   = CLK_HZ;           // 1 s, let the mouse boot
+  localparam int T_INHIBIT = CLK_HZ / 8_000;   // 125 us, hold clk low to request send
+  localparam int T_RTS     = CLK_HZ / 100_000; // 10 us, data low before releasing clk
+  localparam int T_REPLY   = CLK_HZ / 40;      // 25 ms, max wait for mouse
+  localparam int T_FRAME   = CLK_HZ / 500;     // 2 ms, max gap between clk edges
+  localparam logic [7:0] CMD_ENABLE = 8'hF4;   // enable data reporting
+  localparam logic [7:0] ACK = 8'hFA;
+
+  logic clk_s1, clk_s2, clk_filt, clk_prev;
   logic data_s1, data_s2;
-  
+  logic [7:0] clk_hist;
+
   // sync mouse_clk to fpga clk, use 2 ff to make sure we dont have
   // a metastable value at pin when we read it. 
+  // then only change clk_filt after 8 matching samples so noise isnt an edge.
   always_ff @(posedge clk or negedge rst) begin
     if (!rst) begin  // reset values - rst held low
       clk_s1 <= 1'b1;
       clk_s2 <= 1'b1;
+      clk_hist <= 8'hFF;
+      clk_filt <= 1'b1;
       clk_prev <= 1'b1;
       data_s1 <= 1'b1;
       data_s2 <= 1'b1;
     end else begin
       clk_s1 <= mouse_clk;
       clk_s2 <= clk_s1;
-      clk_prev <= clk_s2;
+      clk_hist <= {clk_hist[6:0], clk_s2};
+      if (clk_hist == 8'hFF) clk_filt <= 1'b1;
+      else if (clk_hist == 8'h00) clk_filt <= 1'b0;
+      clk_prev <= clk_filt;
       data_s1 <= mouse_data;
       data_s2 <= data_s1;
     end
@@ -34,12 +51,79 @@ module mouse_reader(
   
   // synced clk, when we sample a falling edge between two samples. 
   logic mouse_fall;
-  assign mouse_fall = clk_prev && !clk_s2; // current mouse_clk is low, last was high
-  
-  logic [10:0] raw_frame; // get raw frame
-  logic [3:0] index; // counter for data frame
+  assign mouse_fall = clk_prev && !clk_filt; // current mouse_clk is low, last was high
+
   logic [7:0] mouse_frame; // clean frame
   logic done; // confirm pkg recieved correcly
+
+  // init: wait, send 0xF4, wait for ack, then just listen
+  typedef enum logic [2:0] {POWER, INHIBIT, RTS, SEND, WAIT_ACK, STREAM} state_t;
+  state_t state;
+  logic [31:0] timer;
+  logic [3:0] tx_index;
+  logic tx_bit;
+  logic [9:0] tx_frame; // {stop, odd parity, data}
+  assign tx_frame = {1'b1, ~^CMD_ENABLE, CMD_ENABLE};
+
+  // open drain: only ever pull low or let go, never drive high
+  assign mouse_clk  = (state == INHIBIT || state == RTS) ? 1'b0 : 1'bz;
+  assign mouse_data = (state == RTS || (state == SEND && !tx_bit)) ? 1'b0 : 1'bz;
+
+  always_ff @(posedge clk or negedge rst) begin
+    if (!rst) begin
+      state <= POWER;
+      timer <= '0;
+      tx_index <= 4'd0;
+      tx_bit <= 1'b0;
+    end else begin
+      timer <= timer + 1;
+      case (state)
+        POWER: if (timer >= T_POWER) begin
+          state <= INHIBIT;
+          timer <= '0;
+        end
+        INHIBIT: if (timer >= T_INHIBIT) begin
+          state <= RTS;
+          timer <= '0;
+        end
+        RTS: if (timer >= T_RTS) begin
+          state <= SEND;
+          timer <= '0;
+          tx_index <= 4'd0;
+          tx_bit <= 1'b0; // start bit
+        end
+        SEND: begin // mouse makes the clock, we change data on falling edges
+          if (mouse_fall) begin
+            if (tx_index == 4'd10) begin // mouse acks the frame on this edge
+              state <= data_s2 ? POWER : WAIT_ACK;
+              timer <= '0;
+            end else begin
+              tx_bit <= tx_frame[tx_index];
+              tx_index <= tx_index + 4'd1;
+            end
+          end else if (timer >= T_REPLY) begin // no mouse, try again
+            state <= POWER;
+            timer <= '0;
+          end
+        end
+        WAIT_ACK: begin
+          if (done && mouse_frame == ACK) state <= STREAM;
+          else if (timer >= T_REPLY) begin
+            state <= POWER;
+            timer <= '0;
+          end
+        end
+        default: timer <= '0; // STREAM
+      endcase
+    end
+  end
+
+  logic [10:0] raw_frame; // get raw frame
+  logic [3:0] index; // counter for data frame
+  logic [31:0] idle; // clocks since last mouse_clk edge
+
+  logic sending;
+  assign sending = (state == INHIBIT || state == RTS || state == SEND);
 
   always_ff @(posedge clk or negedge rst) begin
     if (!rst) begin
@@ -47,17 +131,21 @@ module mouse_reader(
       index <= 4'b0;
       mouse_frame <= 8'b0;
       done <= 1'b0;
+      idle <= '0;
     end else begin 
       done <= 1'b0;
+      if (mouse_fall) idle <= '0;
+      else if (idle < T_REPLY) idle <= idle + 1;
       
-      if (mouse_fall) begin
-        if (index == 4'b0 && data_s2 == 1'b1) begin
-          index <= 4'd0; // prevent false start, msg starts with 1'b0
-        end else begin
+      if (sending) begin
+        index <= 4'd0; // those edges are our own command
+      end else if (mouse_fall) begin
+        if (index != 4'd0 || data_s2 == 1'b0) begin // msg starts with 1'b0
           raw_frame[index] <= data_s2; //load data into the frame
 
           if (index == 4'd10) begin //if on last index, confirm and end loop
-            if (raw_frame[0] == 1'b0 && data_s2 == 1'b1) begin
+            // start, stop and odd parity all have to be right
+            if (raw_frame[0] == 1'b0 && data_s2 == 1'b1 && ^raw_frame[9:1]) begin
               mouse_frame <= raw_frame[8:1]; // load the correct frame
               done <= 1'b1;
             end
@@ -66,6 +154,8 @@ module mouse_reader(
             index <= index + 4'd1; // increment by one
           end 
         end
+      end else if (idle >= T_FRAME) begin
+        index <= 4'd0; // lost an edge, start over
       end
     end
   end
@@ -90,7 +180,9 @@ module mouse_reader(
       update <= 1'b0;
     end else begin
       update <= 1'b0;
-      if (done) begin
+      if (state != STREAM) begin
+        pkt_state <= 2'd0; // ignore the ack and self test bytes
+      end else if (done) begin
         case(pkt_state)
           2'd0: begin // first load first frame
             if (mouse_frame[3]) begin
@@ -106,13 +198,16 @@ module mouse_reader(
             btn_left <= b0_status[0];
             btn_right <= b0_status[1];
             btn_middle <= b0_status[2];
-            dx <= $signed({b0_status[4], b1_dx}); // the signed bit come in the third pkt
-            dy <= $signed({b0_status[5], mouse_frame});
+            // the sign bits come in the first pkt, max out if overflow
+            dx <= b0_status[6] ? {b0_status[4], {8{~b0_status[4]}}} : {b0_status[4], b1_dx};
+            dy <= b0_status[7] ? {b0_status[5], {8{~b0_status[5]}}} : {b0_status[5], mouse_frame};
             update <= 1'b1;
             pkt_state <= 2'd0;
           end
           default: pkt_state <= 2'd0;
         endcase
+      end else if (idle >= T_REPLY) begin
+        pkt_state <= 2'd0; // dropped a byte, resync
       end
     end
   end
