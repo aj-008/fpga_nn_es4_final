@@ -1,0 +1,21 @@
+#Inputs
+set_io -pullup yes osc 20
+set_io -pullup yes rst 31
+
+set_io -pullup yes cmp_x  9
+set_io -pullup yes cmp_y  11
+set_io -pullup yes joy_sw 18
+
+# Outputs
+set_io hsync 46
+set_io vsync 2
+set_io rgb[5] 44
+set_io rgb[4] 4
+set_io rgb[3] 3
+set_io rgb[2] 48
+set_io rgb[1] 45
+set_io rgb[0] 47
+
+set_io fb_x   12 
+set_io fb_y   13 
+
