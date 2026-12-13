@@ -1,5 +1,5 @@
 module vga_controller (
-    input  logic       clk_25mhz,  // Must be ~25.175 MHz (25.0 MHz works on most monitors)
+    input  logic       clk_25mhz,
     input  logic       rst,
     output logic       hsync,
     output logic       vsync,
@@ -8,14 +8,14 @@ module vga_controller (
     output logic [9:0] pixel_y
 );
 
-  // Horizontal timing (800 total pixels)
+  // Horizontal timing (800 pixels)
   localparam int H_DISPLAY = 640;
   localparam int H_FRONT   = 16;
   localparam int H_SYNC    = 96;
   localparam int H_BACK    = 48;
   localparam int H_TOTAL   = H_DISPLAY + H_FRONT + H_SYNC + H_BACK; // 800
 
-  // Vertical timing (525 total lines)
+  // Vertical timing (525 lines)
   localparam int V_DISPLAY = 480;
   localparam int V_FRONT   = 10;
   localparam int V_SYNC    = 2;
@@ -41,7 +41,6 @@ module vga_controller (
     end
   end
 
-  // Active-low sync pulses for 640x480 @ 60Hz
   assign hsync = ~((h_count >= (H_DISPLAY + H_FRONT)) &&
                      (h_count <  (H_DISPLAY + H_FRONT + H_SYNC)));
 
