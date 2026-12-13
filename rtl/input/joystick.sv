@@ -1,256 +1,216 @@
-// rtl/input/joystick.sv
-// ES4 Final Project - Input Conditioning, Cursor Control, and Thick-Brush Painter
-// Handles 4-way arcade joystick + 3 pushbuttons (paint, classify, clear)
-// for a 28x28 drawing canvas.
-module joystick #(
-    parameter [0:0]  ACTIVE_LOW           = 1'b1,          // 1 = switches wired to GND with pull-ups
-    parameter [0:0]  THICK_BRUSH          = 1'b1,          // 1 = 2x2 thick brush, 0 = 1x1 cell
-    parameter [19:0] DEBOUNCE_CYCLES      = 20'd251_750,   // ~10 ms  @ 25.175 MHz VGA clock
-    parameter [23:0] INITIAL_DELAY_CYCLES = 24'd3_776_250, // ~150 ms @ 25.175 MHz
-    parameter [23:0] REPEAT_CYCLES        = 24'd2_014_000  // ~80 ms  @ 25.175 MHz (~12.5 cells/s)
-) (
-    input  logic       clk,
-    input  logic       rst,            // Active-high synchronous reset
-    input  logic       draw_enable,    // From top-level FSM: 1 during DRAW state only
-
-    // Raw physical FPGA pins (arcade joystick microswitches + 3 pushbuttons)
-    input  logic       joy_up_raw,
-    input  logic       joy_down_raw,
-    input  logic       joy_left_raw,
-    input  logic       joy_right_raw,
-    input  logic       btn_paint_raw,
-    input  logic       btn_classify_raw,
-    input  logic       btn_clear_raw,
-
-    // To VGA renderer (Onyx)
-    output logic [4:0] cursor_x,       // 0..27 (left to right)
-    output logic [4:0] cursor_y,       // 0..27 (top to bottom)
-    output logic       paint_active,   // 1 while actively painting (for cursor color cue)
-
-    // To canvas memory & top-level FSM (Rhys)
-    output logic       paint_we,       // Canvas RAM write enable
-    output logic [4:0] paint_x,        // X coordinate being painted (0..27)
-    output logic [4:0] paint_y,        // Y coordinate being painted (0..27)
-    output logic [9:0] paint_addr,     // Flattened address: paint_y * 28 + paint_x (0..783)
-    output logic       classify_pulse, // 1-clock-cycle pulse on Classify press
-    output logic       clear_pulse     // 1-clock-cycle pulse on Clear press
+/*
+* The goal of this file is to turn the analog joystick
+* into a cursor with a button. The pins are:
+* - 3.3V
+* - GND
+* - SW
+* - VRX
+* - VRY
+* The inputs to the switch -> LM339AN comparator that outputs
+* a high or low based on whether the stick voltage for an axis
+* is above or below the RC node's voltage (10nF + 15KOhm)
+*
+* To hold the node at a specific voltage, fb_[axis] must be high
+* a fraction (V/3.3), so counting how often fb is high gives the
+* voltage. (essentially creating an adc pin)
+*/
+module joystick (
+    input  logic        clk,
+    input  logic        rst,
+    input  logic        cmp_x,    // X
+    input  logic        cmp_y,    // Y
+    input  logic        sw,       // button
+    output logic        fb_x,     // X RC node
+    output logic        fb_y,     // Y RC node
+    output logic [ 4:0] cell_x,   // cell under cursor, 0..27 (left -> right)
+    output logic [ 4:0] cell_y,   // cell under cursor, 0..27 (top -> bottom)
+    output logic [15:0] pos_x,    // exact position (0..57343)
+    output logic [15:0] pos_y,
+    output logic        pen,      // 1 = drawing, triggered by sw
+    output logic [ 9:0] adc_x,    // debug: live X reading, 0..512
+    output logic [ 9:0] center_x  // debug: X rest position measured at reset
 );
-    localparam [4:0] GRID_MAX   = 5'd27;
-    localparam [4:0] CENTER_POS = 5'd14;
+  localparam logic [15:0] POS_MAX    = 16'd57343;  // 28 * 2048 - 1
+  localparam logic [15:0] POS_CENTER = 16'd28672;  // cell 14
+  localparam logic [ 9:0] DEADZONE   = 10'd40;     // of ~256 full scale
 
-    // -------------------------------------------------------------------------
-    // 1. 7-channel 2-FF metastability synchronizer + stability-counter debouncer
-    // -------------------------------------------------------------------------
-    logic [6:0] raw_vec;
-    logic [6:0] clean_vec;
-
-    assign raw_vec = {
-        btn_clear_raw,
-        btn_classify_raw,
-        btn_paint_raw,
-        joy_right_raw,
-        joy_left_raw,
-        joy_down_raw,
-        joy_up_raw
-    };
-
-    genvar i;
-    generate
-        for (i = 0; i < 7; i = i + 1) begin : gen_sync_db
-            logic        sync_ff1;
-            logic        sync_ff2;
-            logic        norm_in;
-            logic [19:0] stable_cnt;
-            logic        clean_reg;
-
-            // Two-stage synchronizer absorbs metastability from async switch transitions
-            always_ff @(posedge clk) begin
-                if (rst) begin
-                    sync_ff1 <= ACTIVE_LOW;
-                    sync_ff2 <= ACTIVE_LOW;
-                end else begin
-                    sync_ff1 <= raw_vec[i];
-                    sync_ff2 <= sync_ff1;
-                end
-            end
-
-            // Normalize polarity so 1 always means "pressed / tilted"
-            assign norm_in = ACTIVE_LOW ? ~sync_ff2 : sync_ff2;
-
-            // Accept a state change only after norm_in stays steady for DEBOUNCE_CYCLES
-            always_ff @(posedge clk) begin
-                if (rst) begin
-                    stable_cnt <= 20'd0;
-                    clean_reg  <= 1'b0;
-                end else if (norm_in == clean_reg) begin
-                    stable_cnt <= 20'd0;
-                end else if (stable_cnt >= DEBOUNCE_CYCLES) begin
-                    clean_reg  <= norm_in;
-                    stable_cnt <= 20'd0;
-                end else begin
-                    stable_cnt <= stable_cnt + 20'd1;
-                end
-            end
-
-            assign clean_vec[i] = clean_reg;
-        end
-    endgenerate
-
-    logic up_clean, down_clean, left_clean, right_clean;
-    logic paint_clean, classify_clean, clear_clean;
-
-    assign {
-        clear_clean,
-        classify_clean,
-        paint_clean,
-        right_clean,
-        left_clean,
-        down_clean,
-        up_clean
-    } = clean_vec;
-
-    // -------------------------------------------------------------------------
-    // 2. Single-cycle rising-edge pulses for one-shot buttons (Classify, Clear)
-    // -------------------------------------------------------------------------
-    logic classify_prev;
-    logic clear_prev;
-
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            classify_prev <= 1'b0;
-            clear_prev    <= 1'b0;
-        end else begin
-            classify_prev <= classify_clean;
-            clear_prev    <= clear_clean;
-        end
+  // Switch
+  logic sw1, sw2, sw_clean, sw_prev;
+  logic [17:0] sw_cnt;  // sized for a 10.4ms debounce
+  always_ff @(posedge clk) begin
+    sw1 <= ~sw;  // 1 = pressed
+    sw2 <= sw1;  // sync
+    if (rst) begin
+      sw_cnt   <= '0;
+      sw_clean <= 1'b0;
+      sw_prev  <= 1'b0;
+      pen      <= 1'b0;
+    end else begin
+      if (sw2 == sw_clean) sw_cnt <= '0;
+      else if (&sw_cnt) begin
+        sw_clean <= sw2;
+        sw_cnt   <= '0;
+      end else sw_cnt <= sw_cnt + 1'b1;
+      sw_prev <= sw_clean;
+      if (sw_clean && !sw_prev) pen <= ~pen;  // on press edge detection
     end
+  end
 
-    assign classify_pulse = classify_clean & ~classify_prev;
-    assign clear_pulse    = clear_clean    & ~clear_prev;
+  // ADC inputs
+  logic [9:0] adc_y;
+  logic       valid;
+  sd_adc adcx (
+      .clk(clk),
+      .rst(rst),
+      .cmp_raw(cmp_x),
+      .fb(fb_x),
+      .value(adc_x),
+      .valid(valid)
+  );
+  sd_adc adcy (
+      .clk(clk),
+      .rst(rst),
+      .cmp_raw(cmp_y),
+      .fb(fb_y),
+      .value(adc_y),
+      .valid()  // we only use valid on the x pos because the counters reset at the same time
+  );
 
-    // -------------------------------------------------------------------------
-    // 3. Cursor pacing: immediate step on fresh tilt, then steady auto-repeat
-    // -------------------------------------------------------------------------
-    logic        any_dir;
-    logic        any_dir_prev;
-    logic [23:0] move_timer;
-    logic        move_tick;
-
-    assign any_dir = up_clean | down_clean | left_clean | right_clean;
-
-    always_ff @(posedge clk) begin
-        if (rst || !draw_enable) begin
-            any_dir_prev <= 1'b0;
-            move_timer   <= 24'd0;
-            move_tick    <= 1'b0;
-        end else begin
-            any_dir_prev <= any_dir;
-            move_tick    <= 1'b0;
-
-            if (!any_dir) begin
-                move_timer <= 24'd0;
-            end else if (!any_dir_prev) begin
-                // First cycle of a tilt: step immediately, then wait INITIAL_DELAY_CYCLES
-                move_tick  <= 1'b1;
-                move_timer <= INITIAL_DELAY_CYCLES;
-            end else if (move_timer == 24'd0) begin
-                // Continuous hold: repeat at REPEAT_CYCLES
-                move_tick  <= 1'b1;
-                move_timer <= REPEAT_CYCLES;
-            end else begin
-                move_timer <= move_timer - 24'd1;
-            end
-        end
+  // Rest position: average of 16 readings, after skipping the first 16
+  // (RC settling). Keep the stick centered at reset.
+  logic [5:0] cal_cnt;
+  logic       ready;
+  logic [13:0] sum_x, sum_y;
+  logic [9:0] center_y;
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      cal_cnt <= '0;
+      ready   <= 1'b0;
+      sum_x   <= '0;
+      sum_y   <= '0;
+    end else if (valid && !ready) begin
+      cal_cnt <= cal_cnt + 1'b1;
+      if (cal_cnt[4]) begin  // readings 16..31
+        sum_x <= sum_x + {4'd0, adc_x};
+        sum_y <= sum_y + {4'd0, adc_y};
+      end
+      if (cal_cnt == 6'd32) begin
+        center_x <= sum_x[13:4];
+        center_y <= sum_y[13:4];
+        ready    <= 1'b1;
+      end
     end
+  end
 
-    // -------------------------------------------------------------------------
-    // 4. Cursor position register (0..27 in X and Y, auto-centered on rst/clear)
-    // -------------------------------------------------------------------------
-    always_ff @(posedge clk) begin
-        if (rst || clear_pulse) begin
-            cursor_x <= CENTER_POS;
-            cursor_y <= CENTER_POS;
-        end else if (draw_enable && move_tick) begin
-            // Horizontal axis (0 = left, 27 = right)
-            if (left_clean && !right_clean) begin
-                if (cursor_x > 5'd0)
-                    cursor_x <= cursor_x - 5'd1;
-            end else if (right_clean && !left_clean) begin
-                if (cursor_x < GRID_MAX)
-                    cursor_x <= cursor_x + 5'd1;
-            end
+  // Movement is pipelined over 4 cycles for timing:
+  //   deflection -> speed -> add/subtract -> clamp
+  function automatic logic [9:0] speed(input logic [9:0] mag);
+    speed = (mag >> 4) + ((mag > 10'd96) ? ((mag - 10'd96) >> 2) : 10'd0);
+  endfunction
 
-            // Vertical axis (0 = top, 27 = bottom — matches VGA scan order & MNIST rows)
-            if (up_clean && !down_clean) begin
-                if (cursor_y > 5'd0)
-                    cursor_y <= cursor_y - 5'd1;
-            end else if (down_clean && !up_clean) begin
-                if (cursor_y < GRID_MAX)
-                    cursor_y <= cursor_y + 5'd1;
-            end
-        end
+  logic v1, v2, v3;
+  logic neg_x, neg_y;
+  logic [9:0] mag_x, mag_y, step_x, step_y;
+  logic [16:0] up_x, up_y;
+  logic [15:0] dn_x, dn_y;
+  logic under_x, under_y;
+
+  always_ff @(posedge clk) begin
+    v1 <= valid && ready;
+    v2 <= v1;
+    v3 <= v2;
+
+    // 1: direction and size of deflection
+    if (valid) begin
+      neg_x <= adc_x < center_x;
+      neg_y <= adc_y < center_y;
+      mag_x <= (adc_x < center_x) ? center_x - adc_x : adc_x - center_x;
+      mag_y <= (adc_y < center_y) ? center_y - adc_y : adc_y - center_y;
     end
-
-    // -------------------------------------------------------------------------
-    // 5. Thick-brush painter (writes 2x2 block over 4 cycles for 1-port RAM)
-    // -------------------------------------------------------------------------
-    logic [1:0] brush_step;
-
-    assign paint_active = draw_enable & paint_clean;
-
-    always_ff @(posedge clk) begin
-        if (rst || !paint_active || move_tick) begin
-            brush_step <= 2'd0;
-        end else begin
-            brush_step <= brush_step + 2'd1;
-        end
+    // 2: speed
+    if (v1) begin
+      if (mag_x > DEADZONE || mag_y > DEADZONE) begin
+        step_x <= speed(mag_x) << 2;
+        step_y <= speed(mag_y) << 2;
+      end else begin
+        step_x <= 10'd0;
+        step_y <= 10'd0;
+      end
     end
-
-    always_comb begin
-        paint_we = 1'b0;
-        paint_x  = cursor_x;
-        paint_y  = cursor_y;
-
-        if (paint_active) begin
-            if (!THICK_BRUSH) begin
-                paint_we = 1'b1;
-                paint_x  = cursor_x;
-                paint_y  = cursor_y;
-            end else begin
-                case (brush_step)
-                    2'd0: begin
-                        paint_we = 1'b1;
-                        paint_x  = cursor_x;
-                        paint_y  = cursor_y;
-                    end
-                    2'd1: begin
-                        if (cursor_x < GRID_MAX) begin
-                            paint_we = 1'b1;
-                            paint_x  = cursor_x + 5'd1;
-                            paint_y  = cursor_y;
-                        end
-                    end
-                    2'd2: begin
-                        if (cursor_y < GRID_MAX) begin
-                            paint_we = 1'b1;
-                            paint_x  = cursor_x;
-                            paint_y  = cursor_y + 5'd1;
-                        end
-                    end
-                    2'd3: begin
-                        if ((cursor_x < GRID_MAX) && (cursor_y < GRID_MAX)) begin
-                            paint_we = 1'b1;
-                            paint_x  = cursor_x + 5'd1;
-                            paint_y  = cursor_y + 5'd1;
-                        end
-                    end
-                endcase
-            end
-        end
+    // 3: candidate positions
+    if (v2) begin
+      up_x    <= {1'b0, pos_x} + {7'd0, step_x};
+      up_y    <= {1'b0, pos_y} + {7'd0, step_y};
+      dn_x    <= pos_x - {6'd0, step_x};
+      dn_y    <= pos_y - {6'd0, step_y};
+      under_x <= pos_x < {6'd0, step_x};
+      under_y <= pos_y < {6'd0, step_y};
     end
+    // 4: clamp to the canvas
+    if (rst) begin
+      pos_x <= POS_CENTER;
+      pos_y <= POS_CENTER;
+    end else if (v3) begin
+      if (neg_x) pos_x <= under_x ? 16'd0 : dn_x;
+      else pos_x <= (up_x > {1'b0, POS_MAX}) ? POS_MAX : up_x[15:0];
+      if (neg_y) pos_y <= under_y ? 16'd0 : dn_y;
+      else pos_y <= (up_y > {1'b0, POS_MAX}) ? POS_MAX : up_y[15:0];
+    end
+  end
 
-    // Flattened 1D address: paint_y * 28 + paint_x = (32*y - 4*y) + x
-    // Uses pure shift-and-add logic so all UPduino DSP blocks stay free for the NN
-    assign paint_addr = ({paint_y, 5'd0} - {3'd0, paint_y, 2'd0}) + {5'd0, paint_x};
+  assign cell_x = pos_x[15:11];
+  assign cell_y = pos_y[15:11];
+endmodule
 
+/*
+* ADC module:
+* s1 and s2 act as a ff sync on the raw comparator output.
+* div is used to sample this output 100 times per second (4us)
+*  - The RC constant is 150us, so each step can move the node
+*  voltage a little without it draining
+*
+* acc then counts the number of ones
+* n counts 512 samples (trigger on &n == true), and the total from acc
+* goes out as value (2ms reading)
+*/
+module sd_adc (
+    input  logic       clk,
+    input  logic       rst,
+    input  logic       cmp_raw,  // 1 when input voltage > RC node
+    output logic       fb,       // charges/discharges the RC node
+    output logic [9:0] value,    // 0..512
+    output logic       valid     // pulse on each new value
+);
+  logic s1, s2;
+  always_ff @(posedge clk) begin
+    s1 <= cmp_raw;
+    s2 <= s1;
+  end
+
+  logic [6:0] div;
+  logic [8:0] n;
+  logic [9:0] acc;
+  always_ff @(posedge clk) begin
+    valid <= 1'b0;
+    if (rst) begin
+      div   <= '0;
+      n     <= '0;
+      acc   <= '0;
+      fb    <= 1'b0;
+      value <= 10'd256;
+    end else if (div == 7'd99) begin
+      div <= '0;
+      fb  <= s2;
+      n   <= n + 1'b1;
+      if (&n) begin
+        value <= acc + s2;
+        acc   <= '0;
+        valid <= 1'b1;
+      end else begin
+        acc <= acc + s2;
+      end
+    end else begin
+      div <= div + 1'b1;
+    end
+  end
 endmodule
