@@ -16,7 +16,8 @@ module classifier (
     C_COPY,
     C_START,
     C_RUN,
-    C_RANK
+    C_RANK,
+    C_PUBLISH
   } cls_t;
   cls_t cls_state;
 
@@ -66,14 +67,15 @@ module classifier (
       .scores(eng_scores)
   );
 
-  // results shown on screen
-  logic [3:0] rk;  // ranking index
-  logic signed [15:0] best_s, second_s, rk_s;
-  logic signed [16:0] margin;
-  localparam int CONF_SHIFT = 2;  // logit margin per confidence bar = 4
+  logic [3:0] rk;
+  logic signed [15:0] best_s, rk_s;
+  logic signed [16:0] score_gap;
+  logic [69:0] pending_bars;
+  logic [6:0] bar_width;
 
-  assign rk_s   = eng_scores[rk*16+:16];
-  assign margin = {best_s[15], best_s} - {second_s[15], second_s};
+  assign rk_s = eng_scores[rk*16+:16];
+  assign score_gap = {best_s[15], best_s} - {rk_s[15], rk_s};
+  assign bar_width = score_gap >= 17'sd128 ? 7'd0 : 7'd64 - 7'(score_gap >>> 1);
 
   always_ff @(posedge clk) begin
     eng_start <= 1'b0;
@@ -82,15 +84,11 @@ module classifier (
       cls_state  <= C_IDLE;
       result.valid  <= 1'b0;
       result.digit <= 4'd0;
-      result.bars  <= 4'd0;
+      result.bars <= '0;
     end else begin
       case (cls_state)
         C_IDLE: begin
           if (empty) result.valid <= 1'b0;
-          // confidence bars: lead of the best score over the runner-up
-          if (margin < 0) result.bars <= 4'd0;
-          else if ((margin >>> CONF_SHIFT) >= 17'sd10) result.bars <= 4'd10;
-          else result.bars <= 4'(margin >>> CONF_SHIFT);
           if (dirty && !empty) begin
             // shift = (55 - (min + max)) / 2, rounded down
             sh_x <= ($signed(7'd55) - $signed({1'b0, bounds.min_x} + {1'b0, bounds.max_x})) >>> 1;
@@ -120,21 +118,21 @@ module classifier (
         end
         C_RUN: begin
           if (eng_done) begin
-            result.digit <= eng_digit;
             best_s     <= eng_scores[eng_digit*16+:16];
-            second_s   <= 16'sh8000;
             rk         <= 4'd0;
             cls_state  <= C_RANK;
           end
         end
-        C_RANK: begin  // find the runner-up score
-          if (rk != result.digit && rk_s > second_s) second_s <= rk_s;
-          if (rk == 4'd9) begin
-            result.valid <= 1'b1;
-            cls_state <= C_IDLE;
-          end else begin
-            rk <= rk + 4'd1;
-          end
+        C_RANK: begin
+          pending_bars[rk*7+:7] <= bar_width;
+          if (rk == 4'd9) cls_state <= C_PUBLISH;
+          else rk <= rk + 4'd1;
+        end
+        C_PUBLISH: begin
+          result.valid <= 1'b1;
+          result.digit <= eng_digit;
+          result.bars <= pending_bars;
+          cls_state <= C_IDLE;
         end
         default: cls_state <= C_IDLE;
       endcase

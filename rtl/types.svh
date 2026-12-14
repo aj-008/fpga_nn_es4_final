@@ -12,7 +12,8 @@ typedef struct packed {
 
 typedef struct packed {
   logic valid;
-  logic [3:0] digit, bars;
+  logic [3:0] digit;
+  logic [69:0] bars;
 } result_t;
 
 `endif

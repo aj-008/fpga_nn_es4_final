@@ -1,6 +1,8 @@
 `include "rtl/types.svh"
 
-module top (
+module top #(
+    parameter int BRUSH_SIZE = 4
+) (
     input  logic       osc,     // 12 MHz oscillator
     input  logic       rst,     // reset button
     input  logic       cmp_x,   // LM339 outputs
@@ -86,7 +88,7 @@ module top (
   logic empty, dirty;
   assign clear_pulse = 1'b0;  // canvas clears on reset
 
-  canvas canvas (
+  canvas #(.BRUSH_SIZE(BRUSH_SIZE)) canvas (
       .clk(clk),
       .sys_rst(sys_rst),
       .clear_pulse(clear_pulse),
@@ -115,7 +117,7 @@ module top (
       .result(result)
   );
 
-  vga_compositor compositor (
+  vga_compositor #(.BRUSH_SIZE(BRUSH_SIZE)) compositor (
       .clk(clk),
       .col0(col0),
       .row0(row0),

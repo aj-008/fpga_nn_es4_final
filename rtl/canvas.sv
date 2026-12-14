@@ -1,6 +1,9 @@
 `include "rtl/types.svh"
+`include "rtl/brush.svh"
 
-module canvas (
+module canvas #(
+    parameter int BRUSH_SIZE = 4
+) (
     input  logic        clk,
     input  logic        sys_rst, clear_pulse,
     input  cursor_t     cursor,
@@ -10,25 +13,24 @@ module canvas (
     output bounds_t     bounds,
     output logic        empty, dirty
 );
-  // 4x4 brush: the block of 16 cells nearest the exact cursor point,
-  function automatic logic [5:0] brush_origin(input logic [15:0] p);
-    logic [15:0] q;
-    q = (p < 16'd1536) ? 16'd0 : p - 16'd1536;
-    brush_origin = (q[15:10] > 6'd52) ? 6'd52 : q[15:10];
-  endfunction
-
-  logic [3:0] brush_step;
+  localparam int BRUSH_BITS = BRUSH_SIZE > 1 ? $clog2(BRUSH_SIZE) : 1;
+  logic [BRUSH_BITS-1:0] brush_x, brush_y;
   always_ff @(posedge clk) begin
-    if (sys_rst || !cursor.pen) brush_step <= 4'd0;
-    else brush_step <= brush_step + 4'd1;
+    if (sys_rst || !cursor.pen) begin
+      brush_x <= '0;
+      brush_y <= '0;
+    end else if (brush_x == BRUSH_BITS'(BRUSH_SIZE - 1)) begin
+      brush_x <= '0;
+      brush_y <= brush_y == BRUSH_BITS'(BRUSH_SIZE - 1) ? '0 : brush_y + 1'b1;
+    end else brush_x <= brush_x + 1'b1;
   end
 
   logic paint_we;
   logic [5:0] paint_x, paint_y;
   logic [11:0] paint_addr;
   always_ff @(posedge clk) begin  // registered for timing
-    paint_x  <= brush_origin(cursor.x) + {4'd0, brush_step[1:0]};
-    paint_y  <= brush_origin(cursor.y) + {4'd0, brush_step[3:2]};
+    paint_x  <= brush_origin(cursor.x, BRUSH_SIZE) + 6'(brush_x);
+    paint_y  <= brush_origin(cursor.y, BRUSH_SIZE) + 6'(brush_y);
     paint_we <= cursor.pen && !sys_rst;
   end
   assign paint_addr  = ({paint_y, 6'd0} - {3'd0, paint_y, 3'd0}) + {6'd0, paint_x};  // y*56 + x

@@ -1,6 +1,9 @@
 `include "rtl/types.svh"
+`include "rtl/brush.svh"
 
-module vga_compositor (
+module vga_compositor #(
+    parameter int BRUSH_SIZE = 4
+) (
     input  logic        clk,
     input  logic [9:0]  col0, row0,
     input  logic        vid0, hs0, vs0,
@@ -26,20 +29,28 @@ module vga_compositor (
   assign rd_addr0   = ({celly0, 6'd0} - {3'd0, celly0, 3'd0}) + {6'd0, cellx0};  // y*56 + x
   assign in_canvas0 = (col0 < 10'd392) && (row0 < 10'd392);
 
-  // digit and confidence bars
-  logic [5:0] numrgb1, barrgb1;
-  numdisplay numinst (
+  // digit and score bars
+  logic font_small0, font_px1;
+  logic [3:0] font_digit0;
+  logic [4:0] font_x0, font_y0;
+  logic [3:0] bar_digit0;
+  logic [6:0] bar_width1;
+  logic [69:0] score_bars;
+  assign score_bars = result.bars;
+  logic bar_winner1, valid1;
+  assign bar_digit0 = row0[8:5] - 4'd1;
+
+  assign font_small0 = col0 < 10'd508;
+  assign font_digit0 = font_small0 ? bar_digit0 : result.digit;
+  assign font_x0 = font_small0 ? 5'(col0 - 10'd408) : 5'((col0 - 10'd508) >> 2);
+  assign font_y0 = font_small0 ? row0[4:0] - 5'd8 : 5'((row0 - 10'd132) >> 2);
+  digit_font font (
       .clk(clk),
-      .prednum(result.digit),
-      .xpos(col0),
-      .ypos(row0),
-      .rgb(numrgb1)
-  );
-  scoredisplay scoreinst (
-      .clk  (clk),
-      .score(result.valid ? result.bars : 4'd0),
-      .xpos (col0),
-      .rgb  (barrgb1)
+      .small_font(font_small0),
+      .digit(font_digit0),
+      .x(font_x0),
+      .y(font_y0),
+      .pixel(font_px1)
   );
 
   logic [9:0] col1, row1;
@@ -51,26 +62,25 @@ module vga_compositor (
     hs1 <= hs0;
     vs1 <= vs0;
     in_canvas1 <= in_canvas0;
+    bar_width1 <= result.valid && bar_digit0 < 4'd10 ? score_bars[bar_digit0*7+:7] : 7'd0;
+    bar_winner1 <= result.valid && bar_digit0 == result.digit;
+    valid1 <= result.valid;
   end
 
-  // cursor: 7x7 px square outline centered on the exact cursor point
-  // pixel = position * 392 / 57344 = (position * 7) >> 10
+  // cursor: outline of the brush footprint, kept inside the canvas
   logic [9:0] cpx, cpy;
+  logic pen1;
   always_ff @(posedge clk) begin
-    cpx <= 10'(({3'd0, cursor.x, 3'd0} - {3'd0, 3'd0, cursor.x}) >> 10);
-    cpy <= 10'(({3'd0, cursor.y, 3'd0} - {3'd0, 3'd0, cursor.y}) >> 10);
+    cpx <= 10'(brush_origin(cursor.x, BRUSH_SIZE)) * 10'd7;
+    cpy <= 10'(brush_origin(cursor.y, BRUSH_SIZE)) * 10'd7;
+    pen1 <= cursor.pen;
   end
 
-  logic [9:0] dxp, dxn, dyp, dyn;
   logic near_x, near_y, edge_x, edge_y, cursor1;
-  assign dxp     = col1 - cpx;
-  assign dxn     = cpx - col1;
-  assign dyp     = row1 - cpy;
-  assign dyn     = cpy - row1;
-  assign near_x  = (dxp <= 10'd3) || (dxn <= 10'd3);
-  assign near_y  = (dyp <= 10'd3) || (dyn <= 10'd3);
-  assign edge_x  = (dxp == 10'd3) || (dxn == 10'd3);
-  assign edge_y  = (dyp == 10'd3) || (dyn == 10'd3);
+  assign near_x  = col1 >= cpx && col1 < cpx + 10'(BRUSH_SIZE * 7);
+  assign near_y  = row1 >= cpy && row1 < cpy + 10'(BRUSH_SIZE * 7);
+  assign edge_x  = col1 == cpx || col1 == cpx + 10'(BRUSH_SIZE * 7 - 1);
+  assign edge_y  = row1 == cpy || row1 == cpy + 10'(BRUSH_SIZE * 7 - 1);
   assign cursor1 = near_x && near_y && (edge_x || edge_y);
 
   // output registers
@@ -85,18 +95,23 @@ module vga_compositor (
     vsync <= vs1;
     if (!vid1) rgb <= BLACK;
     else if (in_canvas1) begin
-      if (cursor1) rgb <= cursor.pen ? GREEN : BLUE;
+      if (cursor1) rgb <= pen1 ? GREEN : BLUE;
       else if (canvas_px1) rgb <= WHITE;
       else rgb <= BLACK;
     end  // gray frame along the canvas's right and bottom edges
     else if ((col1 >= 10'd392 && col1 < 10'd394 && row1 < 10'd394) ||
                  (row1 >= 10'd392 && row1 < 10'd394 && col1 < 10'd394))
       rgb <= GRAY;
-    // predicted digit: 452<=x<580, 60<=y<188
-    else if (col1 >= 10'd452 && col1 < 10'd580 && row1 >= 10'd60 && row1 < 10'd188)
-      rgb <= result.valid ? numrgb1 : BLACK;
-    // confidence bars: 421<=x<611, 240<=y<300
-    else if (col1 >= 10'd421 && col1 < 10'd611 && row1 >= 10'd240 && row1 < 10'd300) rgb <= barrgb1;
+    else if (col1 >= 10'd508 && col1 < 10'd636 && row1 >= 10'd132 && row1 < 10'd260)
+      rgb <= valid1 && font_px1 ? WHITE : BLACK;
+    else if (row1 >= 10'd32 && row1 < 10'd352) begin
+      if (col1 >= 10'd408 && col1 < 10'd424 && row1[4:0] >= 5'd8 && row1[4:0] < 5'd24)
+        rgb <= font_px1 ? (bar_winner1 ? GREEN : WHITE) : BLACK;
+      else if (col1 >= 10'd432 && col1 < 10'd496 && row1[4:0] >= 5'd10 && row1[4:0] < 5'd22) begin
+        if (col1 - 10'd432 < {3'd0, bar_width1}) rgb <= bar_winner1 ? GREEN : WHITE;
+        else rgb <= GRAY;
+      end else rgb <= BLACK;
+    end
     else rgb <= BLACK;
   end
 endmodule
