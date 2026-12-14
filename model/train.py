@@ -39,7 +39,7 @@ def load_mnist(data_dir: Path):
     return tuple(read_idx(data_dir / f, i % 2 == 0) for i, f in enumerate(MNIST_FILES))
 
 
-# distort training digits to look like binary 2x2-brush ps2 mouse drawings
+# distort training digits to look like binary joystick drawings
 @torch.no_grad()
 def augment(x: torch.Tensor) -> torch.Tensor:
     B, dev = x.shape[0], x.device
@@ -66,8 +66,9 @@ def augment(x: torch.Tensor) -> torch.Tensor:
     warped = F.grid_sample(x, grid, mode="bilinear", padding_mode="zeros", align_corners=False)
     b = (warped > torch.empty(B, 1, 1, 1, device=dev).uniform_(0.20, 0.48)).float()
 
-    # thicken strokes after scaling to match a fixed 2x2 brush
-    d2 = F.max_pool2d(F.pad(b, (0, 1, 0, 1)), 2, stride=1)
+    # preserve the brush's physical size at either canvas resolution
+    brush = x.shape[-1] // 14
+    d2 = F.max_pool2d(F.pad(b, (0, brush - 1, 0, brush - 1)), brush, stride=1)
     use_d2 = (small | (torch.rand(B, device=dev) < 0.35)).view(B, 1, 1, 1)
     b = torch.where(use_d2, d2, b)
 
@@ -101,13 +102,15 @@ def fold_bn(layer: nn.Module, bn: nn.Module) -> None:
 
 # THE ARCHITECTURE:
 # 1-convolution CNN: 
-# 28x28 input -> conv 5x5 (20 channels)
-#             -> 6x6 maxpool (320)
+# 28x28 / 56x56 input -> conv 5x5, dilation 1 / 2 (20 channels)
+#                    -> 6x6 / 12x12 maxpool (320)
 #             -> fc 24 -> fc 10
 class Net(nn.Module):
-    def __init__(self):
+    def __init__(self, resolution=28):
         super().__init__()
-        self.conv1 = nn.Conv2d(1, 20, kernel_size=5)  # 20 5x5 edge/curve filters over the 28x28 canvas
+        self.dilation = resolution // 28
+        self.pool = 6 * self.dilation
+        self.conv1 = nn.Conv2d(1, 20, kernel_size=5, dilation=self.dilation)
         self.bn1 = nn.BatchNorm2d(20)  # stabilizes conv1 outputs during training (folded away later)
         self.fc1 = nn.Linear(320, 24)  # hidden layer combining the 20x4x4 pooled features
         self.bn2 = nn.BatchNorm1d(24)  # stabilizes fc1 outputs during training (folded away later)
@@ -119,7 +122,7 @@ class Net(nn.Module):
 
     # float32 pass for initial training
     def forward_float(self, x: torch.Tensor) -> torch.Tensor:
-        h = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), 6, stride=6).flatten(1)
+        h = F.max_pool2d(F.relu(self.bn1(self.conv1(x))), self.pool, stride=self.pool).flatten(1)
         h = F.relu(self.bn2(self.fc1(h)))
         return self.fc2(h)
 
@@ -148,7 +151,7 @@ class Net(nn.Module):
                     flat = flat[:: (flat.numel() // 4_000_000) + 1]
                 m_out = ceil_log2(max(torch.quantile(flat, 0.9995).item(), 1e-3) / 255.0)
                 if i == 0:
-                    h = F.max_pool2d(h, 6, stride=6).flatten(1)
+                    h = F.max_pool2d(h, self.pool, stride=self.pool).flatten(1)
             else:
                 m_out = ceil_log2(max(h.abs().max().item(), 1e-3) / 255.0)
             # right-shifts only
@@ -173,12 +176,12 @@ class Net(nn.Module):
             w_q = round_ste(layer.weight / (2.0 ** qp["k_w"])).clamp(-127.0, 127.0)
             b_q = round_ste(layer.bias / (2.0 ** qp["m_out"])).clamp(-32768.0, 32767.0)
             s = qp["shift"]
-            acc = F.conv2d(h, w_q) if i == 0 else F.linear(h, w_q)
+            acc = F.conv2d(h, w_q, dilation=self.dilation) if i == 0 else F.linear(h, w_q)
             b_v = b_q.view(1, -1, 1, 1) if i == 0 else b_q
             # matches verilog's signed ((acc + half) >>> s)
             t = (floor_ste((acc + (1 << (s - 1))) / (1 << s)) if s > 0 else acc) + b_v
             if i == 0:
-                h = F.max_pool2d(t.clamp(0.0, 255.0), 6, stride=6).flatten(1)
+                h = F.max_pool2d(t.clamp(0.0, 255.0), self.pool, stride=self.pool).flatten(1)
             elif i == 1:
                 h = t.clamp(0.0, 255.0)
             else:
@@ -206,6 +209,8 @@ def export_mem(model: Net, out_dir: Path) -> tuple[Path, Path]:
 # reload hex files and run pure-int64 math matching mac.sv + requant.sv
 @torch.no_grad()
 def verify_mem_int64(w_path: Path, b_path: Path, shifts: list[int], x_01: np.ndarray, y: np.ndarray):
+    dilation = x_01.shape[-1] // 28
+    conv_size, pool = 24 * dilation, 6 * dilation
     w = np.array([int(s, 16) - (256 if int(s, 16) >= 128 else 0) for s in w_path.read_text().split()], np.int64)
     b = np.array([int(s, 16) - (65536 if int(s, 16) >= 32768 else 0) for s in b_path.read_text().split()], np.int64)
     W0, W1, W2 = torch.from_numpy(w[:500].reshape(20, 25)), torch.from_numpy(w[500:8180].reshape(24, 320)), torch.from_numpy(w[8180:].reshape(10, 24))
@@ -218,11 +223,12 @@ def verify_mem_int64(w_path: Path, b_path: Path, shifts: list[int], x_01: np.nda
     correct, max_acc = 0, [0, 0, 0]
     for i in range(0, len(x_01), 512):
         h = torch.from_numpy(x_01[i : i + 512].astype(np.int64)) * 128
-        cols = h.unfold(1, 5, 1).unfold(2, 5, 1).reshape(-1, 25)
-        acc0 = (cols @ W0.t()).reshape(-1, 24, 24, 20).permute(0, 3, 1, 2)
+        cols = h.unfold(1, 4 * dilation + 1, 1).unfold(2, 4 * dilation + 1, 1)
+        cols = cols[..., ::dilation, ::dilation].reshape(-1, 25)
+        acc0 = (cols @ W0.t()).reshape(-1, conv_size, conv_size, 20).permute(0, 3, 1, 2)
         max_acc[0] = max(max_acc[0], int(acc0.abs().max()))
         h0 = rq(acc0, B0.view(1, 20, 1, 1), shifts[0], True)
-        h0 = h0.unfold(2, 6, 6).unfold(3, 6, 6).reshape(-1, 20, 4, 4, 36).max(dim=-1).values.reshape(-1, 320)
+        h0 = h0.unfold(2, pool, pool).unfold(3, pool, pool).reshape(-1, 20, 4, 4, pool * pool).max(dim=-1).values.reshape(-1, 320)
         acc1 = h0 @ W1.t()
         max_acc[1] = max(max_acc[1], int(acc1.abs().max()))
         h1 = rq(acc1, B1, shifts[1], True)
@@ -242,6 +248,7 @@ def main():
     p.add_argument("--qat-epochs", type=int, default=60)
     p.add_argument("--batch-size", type=int, default=512)
     p.add_argument("--seed", type=int, default=4)
+    p.add_argument("--resolution", type=int, choices=(28, 56), default=56)
     args = p.parse_args()
 
     # disable tf32 so bn fold stays exact on newer gpus
@@ -255,8 +262,12 @@ def main():
     tr_x = torch.from_numpy(tr_x_u8.astype(np.float32) / 255.0).unsqueeze(1).to(dev)
     tr_y = torch.from_numpy(tr_y_u8.astype(np.int64)).to(dev)
     te_bin = (te_x_u8 > int(0.30 * 255)).astype(np.uint8)
+    if args.resolution == 56:
+        tr_x = F.interpolate(tr_x, scale_factor=2, mode="bilinear", align_corners=False)
+        te_x = torch.from_numpy(te_x_u8.astype(np.float32) / 255.0).unsqueeze(1)
+        te_bin = (F.interpolate(te_x, scale_factor=2, mode="bilinear", align_corners=False)[:, 0] > 0.30).numpy().astype(np.uint8)
 
-    model = Net().to(dev)
+    model = Net(args.resolution).to(dev)
     N = len(tr_x)
 
     # STAGE 1: train in float32, then fold batchnorm and calibrate shifts

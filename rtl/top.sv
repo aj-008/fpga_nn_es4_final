@@ -78,46 +78,46 @@ module top (
       .center_x()
   );
 
-  // 2x2 brush: the block of 4 cells nearest the exact cursor point,
-  function automatic logic [4:0] brush_origin(input logic [15:0] p);
+  // 4x4 brush: the block of 16 cells nearest the exact cursor point,
+  function automatic logic [5:0] brush_origin(input logic [15:0] p);
     logic [15:0] q;
-    q = (p < 16'd1024) ? 16'd0 : p - 16'd1024;
-    brush_origin = (q[15:11] > 5'd26) ? 5'd26 : q[15:11];
+    q = (p < 16'd1536) ? 16'd0 : p - 16'd1536;
+    brush_origin = (q[15:10] > 6'd52) ? 6'd52 : q[15:10];
   endfunction
 
-  logic [1:0] brush_step;
+  logic [3:0] brush_step;
   always_ff @(posedge clk) begin
-    if (sys_rst || !paint_active) brush_step <= 2'd0;
-    else brush_step <= brush_step + 2'd1;
+    if (sys_rst || !paint_active) brush_step <= 4'd0;
+    else brush_step <= brush_step + 4'd1;
   end
 
   logic paint_we, clear_pulse;
-  logic [4:0] paint_x, paint_y;
-  logic [9:0] paint_addr;
+  logic [5:0] paint_x, paint_y;
+  logic [11:0] paint_addr;
   always_ff @(posedge clk) begin  // registered for timing
-    paint_x  <= brush_origin(cur_fx) + {4'd0, brush_step[0]};
-    paint_y  <= brush_origin(cur_fy) + {4'd0, brush_step[1]};
+    paint_x  <= brush_origin(cur_fx) + {4'd0, brush_step[1:0]};
+    paint_y  <= brush_origin(cur_fy) + {4'd0, brush_step[3:2]};
     paint_we <= paint_active && !sys_rst;
   end
-  assign paint_addr  = ({paint_y, 5'd0} - {3'd0, paint_y, 2'd0}) + {5'd0, paint_x};  // y*28 + x
+  assign paint_addr  = ({paint_y, 6'd0} - {3'd0, paint_y, 3'd0}) + {6'd0, paint_x};  // y*56 + x
   assign clear_pulse = 1'b0;  // canvas clears on reset
 
 
   // Canvas clear
   logic       clr_busy = 1'b1;
-  logic [9:0] clr_addr = 10'd0;
+  logic [11:0] clr_addr = 12'd0;
   always_ff @(posedge clk) begin
     if (sys_rst || clear_pulse) begin
       clr_busy <= 1'b1;
-      clr_addr <= 10'd0;
+      clr_addr <= 12'd0;
     end else if (clr_busy) begin
-      if (clr_addr == 10'd783) clr_busy <= 1'b0;
-      clr_addr <= clr_addr + 10'd1;
+      if (clr_addr == 12'd3135) clr_busy <= 1'b0;
+      clr_addr <= clr_addr + 12'd1;
     end
   end
 
   logic wr_en, wr_data;
-  logic [9:0] wr_addr;
+  logic [11:0] wr_addr;
   assign wr_en   = clr_busy | paint_we;
   assign wr_addr = clr_busy ? clr_addr : paint_addr;
   assign wr_data = ~clr_busy;
@@ -140,7 +140,7 @@ module top (
   cls_t cls_state;
 
   // bounding box of painted cells
-  logic [4:0] bb_minx, bb_maxx, bb_miny, bb_maxy;
+  logic [5:0] bb_minx, bb_maxx, bb_miny, bb_maxy;
   logic empty, dirty;
   always_ff @(posedge clk) begin
     if (sys_rst || clear_pulse) begin
@@ -159,7 +159,7 @@ module top (
   end
 
   // mirrored canvas, read only by the centering copy
-  logic [9:0] src_addr;
+  logic [11:0] src_addr;
   logic       src_px;
   canvas_ram nn_canvas (
       .clk(clk),
@@ -172,7 +172,7 @@ module top (
 
   // centered canvas, written by the copy, read by the engine
   logic cen_we, cen_wdata;
-  logic [9:0] cen_waddr, px_addr;
+  logic [11:0] cen_waddr, px_addr;
   logic px_data;
   canvas_ram centered (
       .clk(clk),
@@ -183,17 +183,17 @@ module top (
       .rdata(px_data)
   );
 
-  logic signed [5:0] sh_x, sh_y;  // shift applied to the drawing
-  logic [4:0] cx, cy;  // copy destination cell
-  logic signed [6:0] sx, sy;  // copy source cell
+  logic signed [6:0] sh_x, sh_y;  // shift applied to the drawing
+  logic [5:0] cx, cy;  // copy destination cell
+  logic signed [7:0] sx, sy;  // copy source cell
   logic copy_last;
   logic cp_v1, cp_ok1, cp_last1;  // copy pipeline (RAM reads are slow)
-  logic [9:0] cp_dst1;
+  logic [11:0] cp_dst1;
 
   assign sx = $signed({2'b0, cx}) - sh_x;
   assign sy = $signed({2'b0, cy}) - sh_y;
-  assign src_addr  = ({sy[4:0], 5'd0} - {3'd0, sy[4:0], 2'd0}) + {5'd0, sx[4:0]};
-  assign copy_last = (cx == 5'd27) && (cy == 5'd27);
+  assign src_addr  = ({sy[5:0], 6'd0} - {3'd0, sy[5:0], 3'd0}) + {6'd0, sx[5:0]};
+  assign copy_last = (cx == 6'd55) && (cy == 6'd55);
 
   assign cen_we    = cp_v1;
   assign cen_waddr = cp_dst1;
@@ -243,25 +243,25 @@ module top (
           else if ((margin >>> CONF_SHIFT) >= 17'sd10) conf_bars <= 4'd10;
           else conf_bars <= 4'(margin >>> CONF_SHIFT);
           if (dirty && !empty) begin
-            // shift = (27 - (min + max)) / 2, rounded down
-            sh_x <= ($signed(6'd27) - $signed({1'b0, bb_minx} + {1'b0, bb_maxx})) >>> 1;
-            sh_y <= ($signed(6'd27) - $signed({1'b0, bb_miny} + {1'b0, bb_maxy})) >>> 1;
-            cx <= 5'd0;
-            cy <= 5'd0;
+            // shift = (55 - (min + max)) / 2, rounded down
+            sh_x <= ($signed(7'd55) - $signed({1'b0, bb_minx} + {1'b0, bb_maxx})) >>> 1;
+            sh_y <= ($signed(7'd55) - $signed({1'b0, bb_miny} + {1'b0, bb_maxy})) >>> 1;
+            cx <= 6'd0;
+            cy <= 6'd0;
             cls_state <= C_COPY;
           end
         end
         C_COPY: begin
           // read source (cx - sh_x, cy - sh_y); write dest next cycle
           cp_v1    <= 1'b1;
-          cp_ok1   <= (sx >= 0) && (sx < 28) && (sy >= 0) && (sy < 28);
-          cp_dst1  <= ({cy, 5'd0} - {3'd0, cy, 2'd0}) + {5'd0, cx};
+          cp_ok1   <= (sx >= 0) && (sx < 56) && (sy >= 0) && (sy < 56);
+          cp_dst1  <= ({cy, 6'd0} - {3'd0, cy, 3'd0}) + {6'd0, cx};
           cp_last1 <= copy_last;
-          if (cx == 5'd27) begin
-            cx <= 5'd0;
-            cy <= cy + 5'd1;
+          if (cx == 6'd55) begin
+            cx <= 6'd0;
+            cy <= cy + 6'd1;
           end else begin
-            cx <= cx + 5'd1;
+            cx <= cx + 6'd1;
           end
           if (copy_last) cls_state <= C_START;
         end
@@ -293,19 +293,19 @@ module top (
   end
 
   // Canvas read address
-  // v / 14 for v < 392, as (v * 293) >> 12
-  function automatic logic [4:0] div14(input logic [9:0] v);
+  // v / 7 for v < 392, as (v * 293) >> 11
+  function automatic logic [5:0] div7(input logic [9:0] v);
     logic [19:0] p;
     p = ({10'd0, v} << 8) + ({10'd0, v} << 5) + ({10'd0, v} << 2) + {10'd0, v};
-    div14 = p[16:12];
+    div7 = p[16:11];
   endfunction
 
-  logic [4:0] cellx0, celly0;
-  logic [9:0] rd_addr0;
+  logic [5:0] cellx0, celly0;
+  logic [11:0] rd_addr0;
   logic       in_canvas0;
-  assign cellx0     = div14(col0);
-  assign celly0     = div14(row0);
-  assign rd_addr0   = ({celly0, 5'd0} - {3'd0, celly0, 2'd0}) + {5'd0, cellx0};  // y*28 + x
+  assign cellx0     = div7(col0);
+  assign celly0     = div7(row0);
+  assign rd_addr0   = ({celly0, 6'd0} - {3'd0, celly0, 3'd0}) + {6'd0, cellx0};  // y*56 + x
   assign in_canvas0 = (col0 < 10'd392) && (row0 < 10'd392);
 
   // digit and confidence bars
@@ -394,18 +394,18 @@ module top (
   end
 endmodule
 
-// 784 x 1-bit canvas
+// 3136 x 1-bit canvas
 module canvas_ram (
     input  logic       clk,
     input  logic       we,
-    input  logic [9:0] waddr,
+    input  logic [11:0] waddr,
     input  logic       wdata,
-    input  logic [9:0] raddr,
+    input  logic [11:0] raddr,
     output logic       rdata
 );
-  logic   mem[0:1023];
+  logic   mem[0:3135];
   integer i;
-  initial for (i = 0; i < 1024; i = i + 1) mem[i] = 1'b0;
+  initial for (i = 0; i < 3136; i = i + 1) mem[i] = 1'b0;
 
   always_ff @(posedge clk) begin
     if (we) mem[waddr] <= wdata;

@@ -1,4 +1,4 @@
-// layer 0: conv 5x5 (1->20) + relu + 6x6 maxpool -> 320
+// layer 0: dilated conv 5x5 (1->20) + relu + 12x12 maxpool -> 320
 // layer 1: fc 320->24 + relu
 // layer 2: fc 24->10 (int16 logits + argmax)
 // expects 1-cycle synchronous read on px_data (bbox-centered by canvas reader)
@@ -8,7 +8,7 @@ module nn_engine (
     input  logic             start,
     output logic             busy,
     output logic             done,
-    output logic [      9:0] px_addr,  // y*28 + x
+    output logic [     11:0] px_addr,  // y*56 + x
     input  logic             px_data,  // 1-cycle sync read
     output logic [      3:0] digit,
     output logic [10*16-1:0] scores
@@ -41,6 +41,7 @@ module nn_engine (
 
   // layer 0 counters and 18-lane (3x6 half-tile) parallel conv state
   logic [3:0] pool_cell;  // 4x4 pooled output position
+  logic [1:0] phase;  // four interleaved 28x28 grids share the convolution datapath
   logic half;  // 0: rows 0..2, 1: rows 3..5
   logic [3:0] ty, tx;  // 10x10 tile load 0..9
   logic [2:0] ky, kx;  // 5x5 kernel 0..4
@@ -118,7 +119,7 @@ module nn_engine (
 
   logic signed [15:0] best;
 
-  logic [9:0] tile_base;
+  logic [11:0] tile_base, next_phase_base;
   logic signed [12:0] pairs[0:8], row_max[0:2];
   logic signed [12:0] next_pool_max;
   logic               last_tap;
@@ -128,9 +129,11 @@ module nn_engine (
     smax = (a > b) ? a : b;
   endfunction
 
+  assign next_phase_base = phase == 2'd0 ? 12'd1 : phase == 2'd1 ? 12'd56 : 12'd57;
+
   // compute read/write addresses, mac inputs, and pool max for the current cycle
   always_comb begin
-    act_rd_addr = layer == 2'd2 ? ACT_FC1 + i : i;
+    act_rd_addr = layer == 2'd0 ? {n, pool_cell} : layer == 2'd2 ? ACT_FC1 + i : i;
     if (layer == 2'd0) last_tap = ky == 3'd4 && kx == 3'd4;
     else last_tap = i == (layer == 2'd1 ? 9'd319 : 9'd23);
 
@@ -146,7 +149,7 @@ module nn_engine (
       if (layer == 2'd0 && half && pool_r == 3'd4) begin
         act_we      = 1'b1;
         act_wr_addr = {n, pool_cell};
-        act_wr_data = y[7:0];
+        act_wr_data = phase != 2'd0 && act_rd_data > y[7:0] ? act_rd_data : y[7:0];
       end else if (layer == 2'd1 && pool_r == 3'd1) begin
         act_we      = 1'b1;
         act_wr_addr = ACT_FC1 + {4'b0, n};
@@ -217,6 +220,7 @@ module nn_engine (
             px_addr  <= '0;
             tile_base <= '0;
             pool_cell <= 4'd0;
+            phase    <= 2'd0;
             half     <= 1'b0;
             ty       <= 4'd0;
             ky       <= 3'd0;
@@ -230,7 +234,7 @@ module nn_engine (
         end
 
         S_TILE_PRIME: begin
-          px_addr <= px_addr + 10'd1;
+          px_addr <= px_addr + 12'd2;
           tx    <= 4'd1;
           state <= S_TILE_LOAD;
         end
@@ -240,11 +244,11 @@ module nn_engine (
           if (ty == 4'd9 && tx == 4'd9) begin
             state <= S_TILE_LAST;
           end else if (tx == 4'd9) begin
-            px_addr <= px_addr + 10'd19;
+            px_addr <= px_addr + 12'd94;
             tx <= 4'd0;
             ty <= ty + 4'd1;
           end else begin
-            px_addr <= px_addr + 10'd1;
+            px_addr <= px_addr + 12'd2;
             tx <= tx + 4'd1;
           end
         end
@@ -323,9 +327,15 @@ module nn_engine (
                   n <= 5'd0;
                   ty <= 4'd0;
                   if (pool_cell != 4'd15) begin
-                    tile_base <= tile_base + (pool_cell[1:0] == 2'd3 ? 10'd150 : 10'd6);
-                    px_addr <= tile_base + (pool_cell[1:0] == 2'd3 ? 10'd150 : 10'd6);
+                    tile_base <= tile_base + (pool_cell[1:0] == 2'd3 ? 12'd636 : 12'd12);
+                    px_addr <= tile_base + (pool_cell[1:0] == 2'd3 ? 12'd636 : 12'd12);
                     pool_cell <= pool_cell + 4'd1;
+                    state <= S_TILE_PRIME;
+                  end else if (phase != 2'd3) begin
+                    phase <= phase + 2'd1;
+                    tile_base <= next_phase_base;
+                    px_addr <= next_phase_base;
+                    pool_cell <= 4'd0;
                     state <= S_TILE_PRIME;
                   end else begin
                     w_addr <= W_OFF_FC1;
