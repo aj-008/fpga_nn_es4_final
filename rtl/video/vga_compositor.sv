@@ -1,11 +1,11 @@
+`include "rtl/types.svh"
+
 module vga_compositor (
     input  logic        clk,
     input  logic [9:0]  col0, row0,
     input  logic        vid0, hs0, vs0,
-    input  logic [15:0] cur_fx, cur_fy,
-    input  logic        paint_active,
-    input  logic        have_pred,
-    input  logic [3:0]  pred_digit, conf_bars,
+    input  cursor_t     cursor,
+    input  result_t     result,
     input  logic        canvas_px1,
     output logic [11:0] rd_addr0,
     output logic        hsync, vsync,
@@ -30,14 +30,14 @@ module vga_compositor (
   logic [5:0] numrgb1, barrgb1;
   numdisplay numinst (
       .clk(clk),
-      .prednum(pred_digit),
+      .prednum(result.digit),
       .xpos(col0),
       .ypos(row0),
       .rgb(numrgb1)
   );
   scoredisplay scoreinst (
       .clk  (clk),
-      .score(have_pred ? conf_bars : 4'd0),
+      .score(result.valid ? result.bars : 4'd0),
       .xpos (col0),
       .rgb  (barrgb1)
   );
@@ -57,8 +57,8 @@ module vga_compositor (
   // pixel = position * 392 / 57344 = (position * 7) >> 10
   logic [9:0] cpx, cpy;
   always_ff @(posedge clk) begin
-    cpx <= 10'(({3'd0, cur_fx, 3'd0} - {3'd0, 3'd0, cur_fx}) >> 10);
-    cpy <= 10'(({3'd0, cur_fy, 3'd0} - {3'd0, 3'd0, cur_fy}) >> 10);
+    cpx <= 10'(({3'd0, cursor.x, 3'd0} - {3'd0, 3'd0, cursor.x}) >> 10);
+    cpy <= 10'(({3'd0, cursor.y, 3'd0} - {3'd0, 3'd0, cursor.y}) >> 10);
   end
 
   logic [9:0] dxp, dxn, dyp, dyn;
@@ -85,7 +85,7 @@ module vga_compositor (
     vsync <= vs1;
     if (!vid1) rgb <= BLACK;
     else if (in_canvas1) begin
-      if (cursor1) rgb <= paint_active ? GREEN : BLUE;
+      if (cursor1) rgb <= cursor.pen ? GREEN : BLUE;
       else if (canvas_px1) rgb <= WHITE;
       else rgb <= BLACK;
     end  // gray frame along the canvas's right and bottom edges
@@ -94,7 +94,7 @@ module vga_compositor (
       rgb <= GRAY;
     // predicted digit: 452<=x<580, 60<=y<188
     else if (col1 >= 10'd452 && col1 < 10'd580 && row1 >= 10'd60 && row1 < 10'd188)
-      rgb <= have_pred ? numrgb1 : BLACK;
+      rgb <= result.valid ? numrgb1 : BLACK;
     // confidence bars: 421<=x<611, 240<=y<300
     else if (col1 >= 10'd421 && col1 < 10'd611 && row1 >= 10'd240 && row1 < 10'd300) rgb <= barrgb1;
     else rgb <= BLACK;

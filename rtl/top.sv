@@ -1,3 +1,5 @@
+`include "rtl/types.svh"
+
 module top (
     input  logic       osc,     // 12 MHz oscillator
     input  logic       rst,     // reset button
@@ -57,8 +59,7 @@ module top (
 
   // Joystick -> paint the cell under the cursor while the pen is down
   logic [4:0] cell_x, cell_y;
-  logic [15:0] cur_fx, cur_fy;
-  logic paint_active;
+  cursor_t cursor;
   logic [9:0] adc_x, center_x;
 
   joystick joy (
@@ -71,9 +72,9 @@ module top (
       .fb_y(fb_y),
       .cell_x(cell_x),
       .cell_y(cell_y),
-      .pos_x(cur_fx),
-      .pos_y(cur_fy),
-      .pen(paint_active),
+      .pos_x(cursor.x),
+      .pos_y(cursor.y),
+      .pen(cursor.pen),
       .adc_x(),
       .center_x()
   );
@@ -81,7 +82,7 @@ module top (
   logic clear_pulse, copy_start;
   logic [11:0] rd_addr0, src_addr;
   logic canvas_px1, src_px;
-  logic [5:0] bb_minx, bb_maxx, bb_miny, bb_maxy;
+  bounds_t bounds;
   logic empty, dirty;
   assign clear_pulse = 1'b0;  // canvas clears on reset
 
@@ -89,40 +90,29 @@ module top (
       .clk(clk),
       .sys_rst(sys_rst),
       .clear_pulse(clear_pulse),
-      .cur_fx(cur_fx),
-      .cur_fy(cur_fy),
-      .paint_active(paint_active),
+      .cursor(cursor),
       .copy_start(copy_start),
       .rd_addr0(rd_addr0),
       .src_addr(src_addr),
       .canvas_px1(canvas_px1),
       .src_px(src_px),
-      .bb_minx(bb_minx),
-      .bb_maxx(bb_maxx),
-      .bb_miny(bb_miny),
-      .bb_maxy(bb_maxy),
+      .bounds(bounds),
       .empty(empty),
       .dirty(dirty)
   );
 
-  logic have_pred;
-  logic [3:0] pred_digit, conf_bars;
+  result_t result;
   classifier classifier (
       .clk(clk),
       .sys_rst(sys_rst),
       .clear_pulse(clear_pulse),
       .empty(empty),
       .dirty(dirty),
-      .bb_minx(bb_minx),
-      .bb_maxx(bb_maxx),
-      .bb_miny(bb_miny),
-      .bb_maxy(bb_maxy),
+      .bounds(bounds),
       .src_px(src_px),
       .copy_start(copy_start),
       .src_addr(src_addr),
-      .have_pred(have_pred),
-      .pred_digit(pred_digit),
-      .conf_bars(conf_bars)
+      .result(result)
   );
 
   vga_compositor compositor (
@@ -132,12 +122,8 @@ module top (
       .vid0(vid0),
       .hs0(hs0),
       .vs0(vs0),
-      .cur_fx(cur_fx),
-      .cur_fy(cur_fy),
-      .paint_active(paint_active),
-      .have_pred(have_pred),
-      .pred_digit(pred_digit),
-      .conf_bars(conf_bars),
+      .cursor(cursor),
+      .result(result),
       .canvas_px1(canvas_px1),
       .rd_addr0(rd_addr0),
       .hsync(hsync),

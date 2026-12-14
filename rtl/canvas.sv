@@ -1,12 +1,13 @@
+`include "rtl/types.svh"
+
 module canvas (
     input  logic        clk,
     input  logic        sys_rst, clear_pulse,
-    input  logic [15:0] cur_fx, cur_fy,
-    input  logic        paint_active,
+    input  cursor_t     cursor,
     input  logic        copy_start,
     input  logic [11:0] rd_addr0, src_addr,
     output logic        canvas_px1, src_px,
-    output logic [5:0]  bb_minx, bb_maxx, bb_miny, bb_maxy,
+    output bounds_t     bounds,
     output logic        empty, dirty
 );
   // 4x4 brush: the block of 16 cells nearest the exact cursor point,
@@ -18,7 +19,7 @@ module canvas (
 
   logic [3:0] brush_step;
   always_ff @(posedge clk) begin
-    if (sys_rst || !paint_active) brush_step <= 4'd0;
+    if (sys_rst || !cursor.pen) brush_step <= 4'd0;
     else brush_step <= brush_step + 4'd1;
   end
 
@@ -26,9 +27,9 @@ module canvas (
   logic [5:0] paint_x, paint_y;
   logic [11:0] paint_addr;
   always_ff @(posedge clk) begin  // registered for timing
-    paint_x  <= brush_origin(cur_fx) + {4'd0, brush_step[1:0]};
-    paint_y  <= brush_origin(cur_fy) + {4'd0, brush_step[3:2]};
-    paint_we <= paint_active && !sys_rst;
+    paint_x  <= brush_origin(cursor.x) + {4'd0, brush_step[1:0]};
+    paint_y  <= brush_origin(cursor.y) + {4'd0, brush_step[3:2]};
+    paint_we <= cursor.pen && !sys_rst;
   end
   assign paint_addr  = ({paint_y, 6'd0} - {3'd0, paint_y, 3'd0}) + {6'd0, paint_x};  // y*56 + x
 
@@ -63,10 +64,10 @@ module canvas (
     end else if (paint_wr) begin
       empty <= 1'b0;
       dirty <= 1'b1;
-      if (empty || paint_x < bb_minx) bb_minx <= paint_x;
-      if (empty || paint_x > bb_maxx) bb_maxx <= paint_x;
-      if (empty || paint_y < bb_miny) bb_miny <= paint_y;
-      if (empty || paint_y > bb_maxy) bb_maxy <= paint_y;
+      if (empty || paint_x < bounds.min_x) bounds.min_x <= paint_x;
+      if (empty || paint_x > bounds.max_x) bounds.max_x <= paint_x;
+      if (empty || paint_y < bounds.min_y) bounds.min_y <= paint_y;
+      if (empty || paint_y > bounds.max_y) bounds.max_y <= paint_y;
     end else if (copy_start) begin
       dirty <= 1'b0;  // taken by the classifier
     end

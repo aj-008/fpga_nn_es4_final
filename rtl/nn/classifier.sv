@@ -1,13 +1,14 @@
+`include "rtl/types.svh"
+
 module classifier (
     input  logic       clk,
     input  logic       sys_rst, clear_pulse,
     input  logic       empty, dirty,
-    input  logic [5:0] bb_minx, bb_maxx, bb_miny, bb_maxy,
+    input  bounds_t    bounds,
     input  logic       src_px,
     output logic       copy_start,
     output logic [11:0] src_addr,
-    output logic       have_pred,
-    output logic [3:0] pred_digit, conf_bars
+    output result_t    result
 );
   // classifier states
   typedef enum logic [2:0] {
@@ -79,21 +80,21 @@ module classifier (
     cp_v1     <= 1'b0;
     if (sys_rst || clear_pulse) begin
       cls_state  <= C_IDLE;
-      have_pred  <= 1'b0;
-      pred_digit <= 4'd0;
-      conf_bars  <= 4'd0;
+      result.valid  <= 1'b0;
+      result.digit <= 4'd0;
+      result.bars  <= 4'd0;
     end else begin
       case (cls_state)
         C_IDLE: begin
-          if (empty) have_pred <= 1'b0;
+          if (empty) result.valid <= 1'b0;
           // confidence bars: lead of the best score over the runner-up
-          if (margin < 0) conf_bars <= 4'd0;
-          else if ((margin >>> CONF_SHIFT) >= 17'sd10) conf_bars <= 4'd10;
-          else conf_bars <= 4'(margin >>> CONF_SHIFT);
+          if (margin < 0) result.bars <= 4'd0;
+          else if ((margin >>> CONF_SHIFT) >= 17'sd10) result.bars <= 4'd10;
+          else result.bars <= 4'(margin >>> CONF_SHIFT);
           if (dirty && !empty) begin
             // shift = (55 - (min + max)) / 2, rounded down
-            sh_x <= ($signed(7'd55) - $signed({1'b0, bb_minx} + {1'b0, bb_maxx})) >>> 1;
-            sh_y <= ($signed(7'd55) - $signed({1'b0, bb_miny} + {1'b0, bb_maxy})) >>> 1;
+            sh_x <= ($signed(7'd55) - $signed({1'b0, bounds.min_x} + {1'b0, bounds.max_x})) >>> 1;
+            sh_y <= ($signed(7'd55) - $signed({1'b0, bounds.min_y} + {1'b0, bounds.max_y})) >>> 1;
             cx <= 6'd0;
             cy <= 6'd0;
             cls_state <= C_COPY;
@@ -119,7 +120,7 @@ module classifier (
         end
         C_RUN: begin
           if (eng_done) begin
-            pred_digit <= eng_digit;
+            result.digit <= eng_digit;
             best_s     <= eng_scores[eng_digit*16+:16];
             second_s   <= 16'sh8000;
             rk         <= 4'd0;
@@ -127,9 +128,9 @@ module classifier (
           end
         end
         C_RANK: begin  // find the runner-up score
-          if (rk != pred_digit && rk_s > second_s) second_s <= rk_s;
+          if (rk != result.digit && rk_s > second_s) second_s <= rk_s;
           if (rk == 4'd9) begin
-            have_pred <= 1'b1;
+            result.valid <= 1'b1;
             cls_state <= C_IDLE;
           end else begin
             rk <= rk + 4'd1;
