@@ -1,13 +1,13 @@
 /*
-All modules in this file are instantiated within the borders in the top.sv
+All modules in this file are instantiated within the borders in the vga_compositor.sv
 file. Ergo, you don't need to worry about pixels being lit incorrectly
 outside of the borders.
 
-Both modules register their output (1 clock of latency); top.sv feeds them
+Both modules register their output (1 clock of latency); vga_compositor.sv feeds them
 the stage-0 pixel position so the result lines up with stage 1.
 
-The box positions here must match the border checks in top.sv. If you move
-a box, change the parameters here AND the borders in top.sv.
+The box positions here must match the border checks in vga_compositor.sv. If you move
+a box, change the parameters here AND the borders in vga_compositor.sv.
 */
 
 // Predicted digit, drawn with STROKE-px strokes in a SIZE x SIZE box
@@ -83,7 +83,7 @@ Scorebars: N_BARS bars, each BAR_W px wide, one every BAR_PITCH px,
 starting at X0. Bar k (1..N_BARS) covers
     X0 + BAR_PITCH*(k-1) <= x < X0 + BAR_PITCH*(k-1) + BAR_W
 and is lit when score >= k. Defaults: borders 421<=x<611, 240<=y<300
-(the y range is handled in top.sv). 
+(the y range is handled in vga_compositor.sv).
 */
 module scoredisplay #(
     parameter int X0       = 421,  // left edge of the first bar
