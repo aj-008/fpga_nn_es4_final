@@ -45,12 +45,11 @@ def augment(x: torch.Tensor) -> torch.Tensor:
     B, dev = x.shape[0], x.device
     ang = (torch.rand(B, device=dev) * 2 - 1) * (14.0 * math.pi / 180.0)
     sh = (torch.rand(B, device=dev) * 2 - 1) * 0.18
-    # 30% small digits so tiny drawings still work with a thick 2x2 brush
-    small = torch.rand(B, device=dev) < 0.30
+    small = torch.rand(B, device=dev) < 0.15
     sc = torch.where(
         small,
-        torch.empty(B, device=dev).uniform_(0.45, 0.72),
-        torch.empty(B, device=dev).uniform_(0.72, 1.18),
+        torch.empty(B, device=dev).uniform_(0.60, 0.82),
+        torch.empty(B, device=dev).uniform_(0.90, 1.30),
     )
     inv_sc = 1.0 / sc
     # +/-2px jitter around hardware bbox center
@@ -66,17 +65,19 @@ def augment(x: torch.Tensor) -> torch.Tensor:
     warped = F.grid_sample(x, grid, mode="bilinear", padding_mode="zeros", align_corners=False)
     b = (warped > torch.empty(B, 1, 1, 1, device=dev).uniform_(0.20, 0.48)).float()
 
-    # preserve the brush's physical size at either canvas resolution
+    # snap some strokes to a coarser grid like joystick movement
     brush = x.shape[-1] // 14
-    d2 = F.max_pool2d(F.pad(b, (0, brush - 1, 0, brush - 1)), brush, stride=1)
-    use_d2 = (small | (torch.rand(B, device=dev) < 0.35)).view(B, 1, 1, 1)
-    b = torch.where(use_d2, d2, b)
+    grid = max(1, brush // 2)
+    coarse = F.max_pool2d(b, grid, stride=grid)
+    coarse = F.interpolate(coarse, size=b.shape[-2:], mode="nearest")
+    use_coarse = (torch.rand(B, device=dev) < 0.25).view(B, 1, 1, 1)
+    b = torch.where(use_coarse, coarse, b)
 
-    # drop a few pixels to mimic fast mouse moves without interpolation
-    drop_sample = (torch.rand(B, device=dev) < 0.30).view(B, 1, 1, 1)
-    dropped = b * (torch.rand_like(b) > 0.04).float()
-    dropped = torch.where(dropped.sum(dim=(1, 2, 3), keepdim=True) >= 10.0, dropped, b)
-    return torch.where(drop_sample, dropped, b)
+    # match the larger square brush used by the joystick drawing backend
+    d2 = F.max_pool2d(F.pad(b, (0, brush - 1, 0, brush - 1)), brush, stride=1)
+    use_d2 = (small | (torch.rand(B, device=dev) < 0.75)).view(B, 1, 1, 1)
+    b = torch.where(use_d2, d2, b)
+    return b
 
 # round/floor in forward pass, pass gradients straight through in backprop
 def round_ste(x: torch.Tensor) -> torch.Tensor:
@@ -285,6 +286,8 @@ def main():
 
     model.fold_all_bn()
     model.calibrate(augment(tr_x[:5000]))
+    model.qp[-1]["m_out"] += 7 - model.qp[-1]["shift"]
+    model.qp[-1]["shift"] = 7
 
     # STAGE 2: quantization-aware training with fpga rounding sim
     opt_q = torch.optim.AdamW(model.parameters(), lr=8e-4, weight_decay=1e-4)
@@ -301,10 +304,13 @@ def main():
         # freeze shifts for last 15 epochs so weights settle on fixed scales
         if ep < max(1, args.qat_epochs - 15):
             model.refresh_weight_scales()
+            model.qp[-1]["m_out"] += 7 - model.qp[-1]["shift"]
+            model.qp[-1]["shift"] = 7
 
     # STAGE 3: export .mem files and verify no mismatch vs int64 sim
     w_path, b_path = export_mem(model, args.out_dir)
     shifts = [q["shift"] for q in model.qp]
+    assert shifts == [7, 7, 7], f"weights do not match the FPGA's fixed shifts: {shifts}"
     model.eval()
     with torch.no_grad():
         mb = torch.from_numpy(te_bin.astype(np.float32)).unsqueeze(1).to(dev)
