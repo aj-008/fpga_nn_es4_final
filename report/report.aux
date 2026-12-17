@@ -3,24 +3,38 @@
 \providecommand\HyField@AuxAddToFields[1]{}
 \providecommand\HyField@AuxAddToCoFields[2]{}
 \@writefile{toc}{\contentsline {section}{\numberline {1}Overview}{1}{section.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {2}Technical Description}{1}{section.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}Design Constraints and Challenges}{1}{subsection.2.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}System Architecture}{1}{subsection.2.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Input: Thumbstick and ADC}{1}{subsection.2.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}Canvas and Brush}{1}{subsection.2.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.5}Neural Network}{1}{subsection.2.5}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.6}Inference Engine}{1}{subsection.2.6}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.7}Classifier Control}{1}{subsection.2.7}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.8}VGA Display}{1}{subsection.2.8}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {2.9}Timing at 25 MHz}{1}{subsection.2.9}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {3}Results}{1}{section.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Demonstration}{1}{subsection.3.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Metrics}{1}{subsection.3.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Known Bugs and Limitations}{1}{subsection.3.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Future Improvements}{1}{subsection.3.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {4}Reflection}{1}{section.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}What Went Well}{1}{subsection.4.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}What Didn't}{1}{subsection.4.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}What We Learned}{1}{subsection.4.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {5}Work Division}{1}{section.5}\protected@file@percent }
-\gdef \@abspage@last{1}
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.1}Design Constraints}{1}{subsection.1.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {1.2}System Big Picture}{2}{subsection.1.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces System overview. The user draws on the canvas with the joystick, and the reset button clears the system. The classifier reads the canvas, and its prediction is shown alongside the drawing.}}{2}{figure.1}\protected@file@percent }
+\newlabel{fig:overview}{{1}{2}{System overview. The user draws on the canvas with the joystick, and the reset button clears the system. The classifier reads the canvas, and its prediction is shown alongside the drawing}{figure.1}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {2}Technical Description}{2}{section.2}\protected@file@percent }
+\newlabel{sec:technical}{{2}{2}{Technical Description}{section.2}{}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces Module-level architecture. Gray blocks are off-chip; everything inside the dashed box runs on the FPGA from a single 25\,MHz clock.}}{2}{figure.2}\protected@file@percent }
+\newlabel{fig:architecture}{{2}{2}{Module-level architecture. Gray blocks are off-chip; everything inside the dashed box runs on the FPGA from a single 25\,MHz clock}{figure.2}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}System Architecture}{3}{subsection.2.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Input: Joystick and ADC}{3}{subsection.2.2}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces One channel of the joystick ADC (the $y$ axis uses an identical circuit with VRy, \texttt  {cmp\_y} and \texttt  {fb\_y}). The LM339 compares the stick voltage with the capacitor voltage. Its output is pulled up to 3.3\,V, so the FPGA input stays within its rated voltage. The FPGA drives \texttt  {fb\_x} high or low through the 15\,k$\Omega $/10\,nF network ($\tau = 150\,\mu $s) to make the capacitor track the stick voltage.}}{3}{figure.3}\protected@file@percent }
+\newlabel{fig:adc}{{3}{3}{One channel of the joystick ADC (the $y$ axis uses an identical circuit with VRy, \texttt {cmp\_y} and \texttt {fb\_y}). The LM339 compares the stick voltage with the capacitor voltage. Its output is pulled up to 3.3\,V, so the FPGA input stays within its rated voltage. The FPGA drives \texttt {fb\_x} high or low through the 15\,k$\Omega $/10\,nF network ($\tau = 150\,\mu $s) to make the capacitor track the stick voltage}{figure.3}{}}
+\@writefile{toc}{\contentsline {paragraph}{How the converter works}{3}{section*.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Calibration}{4}{section*.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Reading to cursor motion}{4}{section*.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Pen switch.}{4}{section*.4}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Joystick and ADC parameters.}}{4}{table.1}\protected@file@percent }
+\newlabel{tab:adc}{{1}{4}{Joystick and ADC parameters}{table.1}{}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Canvas and Brush}{5}{subsection.2.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.4}Neural Network}{5}{subsection.2.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.5}Inference Engine}{5}{subsection.2.5}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.6}Classifier Control}{5}{subsection.2.6}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.7}VGA Display}{5}{subsection.2.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.8}Timing at 25 MHz}{5}{subsection.2.8}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {3}Results}{5}{section.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Demonstration}{5}{subsection.3.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Metrics}{5}{subsection.3.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Known Bugs and Limitations}{5}{subsection.3.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Future Improvements}{5}{subsection.3.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4}Reflection}{5}{section.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}What Went Well}{5}{subsection.4.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}What Didn't}{5}{subsection.4.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}What We Learned}{5}{subsection.4.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5}Work Division}{5}{section.5}\protected@file@percent }
+\gdef \@abspage@last{5}

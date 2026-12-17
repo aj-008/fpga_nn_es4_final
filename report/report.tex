@@ -6,6 +6,8 @@
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{hyperref}
+\usepackage{circuitikz}
+\usetikzlibrary{positioning, fit, arrows.meta, backgrounds, calc}
 
 \title{Handwritten Digit Recognition on an FPGA\\[4pt]}
 \author{%
@@ -21,11 +23,259 @@
 \maketitle
 
 \section{Overview}
+ Our goal was to run neural net inference entirely on an FPGA. What we created was 
+ a network that runs real time inference to predict a user drawn digit. The user 
+ draws a digit with the joystick, the canvas is sent through a three stage CNN, and 
+ the output is displayed on a VGA display. The current drawing, model logits as 
+ confidence bars, and the predicted digit are shown on the display. The model reaches 
+ TODO \% accuracy on MNIST inputs and TODO \% accuracy on joystick inputs.
 
-\section{Technical Description}
-\subsection{Design Constraints and Challenges}
+ The network was trained in Python on the MNIST dataset. We chose to use integer 
+ arithmetic in training to simulate the FPGA so that the resulting weights would
+ better fit the hardware they would be used on. Our input is a 56$\times$56 binary 
+ image. The network applies one convolutional layer followed by max-pooling, a 
+ 24-unit fully connected layer, and a 10-unit output layer. We exported 8420 
+ 8-bit weights and 54 16-bit biases to store in FPGA ROM. 
+
+ \subsection{Design Constraints}
+ Our prominent constraints came from the chip's logic and RAM limits. With only 
+ 5280 logic cells, 30 4Kbit blocks of RAM, 8 DSP blocks and no analog inputs, 
+ we desined our pipeline to account for these restrictions, using \texttty{apio}'s 
+ reporting to guide our resource distribution.
+    
+\begin{itemize}
+  \item \textbf{No ADC:} we read the analog joystick with an ADC we built from
+        an LM339 comparator and an RC network driven by the FPGA.
+  \item \textbf{Memory:} the weights alone take about 67\,Kbit, roughly half
+        the chip's block RAM, which bounded the size of the network.
+  \item \textbf{Logic:} instead of building parallel multipliers, we reuse a
+        single pipelined multiply-accumulate datapath, on one DSP block, for
+        every layer. The final design uses 82\% of the logic cells
+        and 80\% of the block RAM.
+  \item \textbf{Clock:} The VGA needs a 25\,MHz pixel clock, which
+        a PLL derives from the board's 12\,MHz oscillator. The whole design
+        runs from this one clock and meets timing at about 30\,MHz.
+\end{itemize}
+Section~\ref{sec:technical} covers each of these trade-offs in detail.
+
+\subsection{System Big Picture}
+From a high level our interface is as follows: the user picks up the joystick and 
+uses it to move around the cursor on the vga display. Clicking the joystick switch 
+begins the drawing mode, where paint is deposited on the canvas underneath the cursor. 
+The canvas is continually copied over and sent to the CNN where the inference ocurrs. 
+The display is updated with the CNN's predicted values and the logits in the form of 
+confidence bars. 
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    block/.style={draw, thick, rounded corners=2pt, align=center,
+                  minimum height=1.1cm, minimum width=2.1cm, fill=white},
+    ext/.style={block, sharp corners, fill=gray!15},
+    arr/.style={-{Stealth[length=2.2mm]}, thick},
+    lbl/.style={font=\scriptsize, inner sep=2pt, align=center},
+    node distance=1.0cm and 1.1cm
+]
+\node[ext]                      (stick)  {Joystick};
+\node[block, right=of stick]    (input)  {Joystick\\Input};
+\node[block, right=of input]    (canvas) {Canvas};
+\node[block, right=of canvas]   (disp)   {Display};
+\node[ext,   right=of disp]     (mon)    {VGA\\Monitor};
+\node[block, below=of canvas, fill=orange!12] (cnn) {CNN\\Classifier};
+\node[ext] (rst) at (stick |- cnn) {Reset\\Button};
+
+\begin{scope}[on background layer]
+  \node (fpga) [draw, dashed, rounded corners, inner sep=7pt, fit=(input)(disp)(cnn),
+        label={[font=\small\bfseries, anchor=north east]south east:FPGA}] {};
+\end{scope}
+
+\draw[arr] (stick)  -- (input);
+\draw[arr] (rst)    -- node[lbl, above]{reset} (rst -| fpga.west);
+\draw[arr] (input)  -- node[lbl, above]{cursor} (canvas);
+\draw[arr] (canvas) -- node[lbl, above]{drawing} (disp);
+\draw[arr] (disp)   -- (mon);
+\draw[arr] (canvas) -- (cnn);
+\draw[arr] (cnn) -| node[lbl, pos=0.25, above]{prediction} (disp);
+\end{tikzpicture}
+\caption{System overview. The user draws on the canvas with the joystick, and
+the reset button clears the system. The classifier reads the canvas, and its
+prediction is shown alongside the drawing.}
+\label{fig:overview}
+\end{figure}
+
+
+
+
+\section{Technical Description} \label{sec:technical}
+
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    block/.style={draw, thick, rounded corners=2pt, align=center,
+                  minimum height=1.2cm, minimum width=2.2cm, fill=white},
+    ext/.style={block, sharp corners, fill=gray!15},
+    arr/.style={-{Stealth[length=2.2mm]}, thick},
+    lbl/.style={font=\scriptsize, inner sep=1.5pt, align=center}
+]
+% grid: columns 3.4 | 6.8 | 10.2, rows 2.4 | 0 | -2.4
+\node[block] (pll)  at (3.4, 2.4)  {PLL \& Reset};
+\node[block] (vgac) at (10.2, 2.4) {VGA Timing};
+\node[block] (joy)    at (3.4, 0)  {Joystick Input};
+\node[block] (canvas) at (6.8, 0)  {Canvas};
+\node[block] (comp)   at (10.2, 0) {Compositor};
+\node[block, fill=orange!12] (cls) at (6.8, -2.4) {CNN Classifier};
+% off-chip
+\node[ext, minimum width=1.9cm] (fe)  at (-0.5, 0)   {Joystick +\\LM339/RC};
+\node[ext, minimum width=1.9cm] (rst) at (-0.5, 2.4) {Reset\\Button};
+\node[ext, minimum width=1.7cm] (mon) at (13.6, 0)   {VGA\\Monitor};
+% FPGA boundary
+\begin{scope}[on background layer]
+  \node (fpga) [draw, dashed, rounded corners, inner sep=9pt,
+        fit=(pll)(vgac)(cls)(joy)(comp),
+        label={[font=\small\bfseries, anchor=north east]south east:UPduino FPGA}] {};
+\end{scope}
+% clock / reset
+\draw[arr] (rst) -- node[lbl, above]{reset} (pll);
+\node[lbl, right=3pt of pll, align=left] {\texttt{clk} and\\\texttt{sys\_rst} to all modules};
+% joystick
+\draw[arr] ([yshift=2.5mm]fe.east)  -- node[lbl, above, pos=0.4]{cmp, sw} ([yshift=2.5mm]joy.west);
+\draw[arr] ([yshift=-2.5mm]joy.west) -- node[lbl, below, pos=0.5]{fb} ([yshift=-2.5mm]fe.east);
+% cursor bus, branching to canvas and compositor
+\draw[arr] (joy) -- (canvas);
+\fill ($(joy.east)!0.5!(canvas.west)$) coordinate (br) circle (1.6pt);
+\draw[arr] (br) |- (9.6, 1.2) -- (9.6, 0.6);
+\node[lbl, fill=white] at (6.8, 1.2) {cursor};
+% canvas <-> compositor
+\draw[arr] ([yshift=2.5mm]comp.west)    -- node[lbl, above]{addr}  ([yshift=2.5mm]canvas.east);
+\draw[arr] ([yshift=-2.5mm]canvas.east) -- node[lbl, below]{pixel} ([yshift=-2.5mm]comp.west);
+% canvas <-> classifier
+\draw[arr] ([xshift=-4mm]canvas.south) -- node[lbl, left]{pixels, bounds,\\empty, dirty} ([xshift=-4mm]cls.north);
+\draw[arr] ([xshift=4mm]cls.north)     -- node[lbl, right]{copy start,\\read addr}     ([xshift=4mm]canvas.south);
+% results, timing, output
+\draw[arr] (cls.east) -| node[lbl, pos=0.22, above]{result} (comp.south);
+\draw[arr] (10.8, 1.8) -- node[lbl, right]{timing} (10.8, 0.6);
+\draw[arr] (comp) -- node[lbl, above, pos=0.5]{VGA} (mon);
+\end{tikzpicture}
+\caption{Module-level architecture. Gray blocks are off-chip; everything inside the dashed box runs on the FPGA from a single 25\,MHz clock.}
+\label{fig:architecture}
+\end{figure}
+
+
+
+
 \subsection{System Architecture}
-\subsection{Input: Thumbstick and ADC}
+\subsection{Input: Joystick and ADC}
+
+The joystick module we used outputs two analog voltages (0--3.3\,V, one per axis) and a push-button switch. Because the UPduino has no analog inputs, we
+implemented our own ADC from one LM339 comparator and an one RC network per 
+axis (Figure~\ref{fig:adc}).
+
+\begin{figure}[h]
+\centering
+\begin{circuitikz}[american, font=\small]
+% comparator (+ on top)
+\draw (4,0) node[op amp, noinv input up] (cmp) {};
+\node[font=\scriptsize, align=center] at ($(cmp.south)+(0,-0.35)$) {LM339\\(5\,V supply)};
+% joystick potentiometer
+\draw (0,2.7) node[vcc]{3.3\,V} to[pR, n=pot] (0,-1.7) node[ground]{};
+\node[font=\scriptsize, align=right, anchor=east] at (-0.45,0.5) {Joystick\\(VRx)};
+\draw (pot.wiper) -- (cmp.+);
+% RC node on the inverting input
+\draw (cmp.-) -- ++(-0.6,0) coordinate (m) -- (m |- 0,-2.6) coordinate (rc);
+\draw (rc) to[short, *-] ++(0,0) to[C, l_=10\,nF] ++(0,-1.6) node[ground]{};
+\node[font=\scriptsize, anchor=north west] at ($(rc)+(0.1,-0.05)$) {RC node};
+% FPGA block
+\draw[thick, fill=green!6, rounded corners=2pt] (9.4,1.0) rectangle (11.8,-3.2);
+\node[font=\small\bfseries] at (10.6,0.65) {FPGA};
+\node[font=\scriptsize\ttfamily, anchor=west] at (9.5,0)    {cmp\_x};
+\node[font=\scriptsize\ttfamily, anchor=west] at (9.5,-2.6) {fb\_x};
+% open-collector output with pull-up
+\draw (cmp.out) -- (7.2,0) coordinate (o) -- (9.4,0);
+\draw (o) to[short, *-] ++(0,0) to[R, l=15\,k$\Omega$] ++(0,1.8) node[vcc]{3.3\,V};
+% feedback resistor
+\draw (9.4,-2.6) to[R, l_=15\,k$\Omega$] (rc);
+\end{circuitikz}
+\caption{One channel of the joystick ADC (the $y$ axis uses an identical
+circuit with VRy, \texttt{cmp\_y} and \texttt{fb\_y}). The LM339 compares the
+stick voltage with the capacitor voltage. Its output is pulled
+up to 3.3\,V, so the FPGA input stays within its rated voltage. The FPGA drives
+\texttt{fb\_x} high or low through the 15\,k$\Omega$/10\,nF network
+($\tau = 150\,\mu$s) to make the capacitor track the stick voltage.}
+\label{fig:adc}
+\end{figure}
+
+\paragraph{How the converter works}
+The comparator outputs whether the stick voltage is above or below the RC node 
+voltage. We sample the result every 4\,$\mu$s (100 cycles at 25\,MHz) and copy 
+it to \textt{fb\_x}. If the stick is higher, \textt{fb\_x} drives high and 
+charges the RC node. If the stick is lower, \textt{fb\_x} drives low and the 
+capacitor discharges slightly. The time constant of the RC network is $\tau = RC = 150\,\mu$s, meaning that each step moves the voltage only slightly. The 
+capacitor can therefore average the feedback, and the loop essentially chases
+the stick voltage. 
+
+The capacitor can only hold voltage $V$ if \texttt{fb\_x} is high a fraction
+$V/3.3\,\mathrm{V}$ of the time. Measuring the fraction measures the voltage. 
+Our module, \texttt{sd\_adc}, counts the number of high samples in a 512 
+sample window, making each reading 
+\[
+  \texttt{value} \approx 512 \cdot \frac{V_\text{stick}}{3.3\,\mathrm{V}},
+  \qquad 0 \le \texttt{value} \le 512 .
+\]
+Each reading takes about 2ms, which gives about 490 readings per second per axis. The comparator output runs asychronously, so the output is passed through 
+two flip flops to sync the value before it is sampled. 
+
+We needed to provide 5\,V input to the LM339, but in order to keep the FPGA 
+pins safe, the joystick is given only 3.3\,V. The output of the converter is 
+open-collector, so the maximum output voltage could only be 3.3\,V. 
+
+\paragraph{Calibration} 
+We made the assumption that the resting voltage of the stick would not be exactly $\frac{1}{2}$ of 3.3\,V, so at reset, the module discards the first 16 readings while the RC node settles to the stick voltage, then it averages the next 16 readings to find the stick's center. This takes about 65\,ms to measure, and the stick should be at rest during this time for an accurate measurement.
+
+\paragraph{Reading to cursor motion} 
+The stick outputs the cursor velocity, not position, so we use a four-stage pipeline to convert:
+\begin{enumerate}
+  \item Computes the deflection from the calibrated center and its direction.
+  \item Applies a deadzone of 40 counts, so the cursor stays put near rest,
+        then maps the deflection $m$ to a step size
+        \[
+          \text{step} = 4\left(\left\lfloor \tfrac{m}{16} \right\rfloor
+                    + \left\lfloor \tfrac{\max(m-96,\,0)}{4} \right\rfloor\right)
+        \]
+        The second term speeds up large deflections, which gives fine control
+        near center and fast travel at full tilt.
+  \item Adds or subtracts the step.
+  \item Clamps the result to the canvas.
+\end{enumerate}
+
+Position is kept in 16-bit, with 1024 sub-steps per canvas pixel. This allows a small deflection move the cursor by a fraction of a pixel and gives a much smoother output compared to a grid-based implementation. At full deflection, the cursor moves at about 107 pixels per second, so it can cross a 56-pixel canvas in half a second.
+
+\paragraph{Pen switch.}
+The switch is synchronized through two flip flops and then debounced. A new level is accepted only
+after it has been stable for $2^{18}$ cycles (10.5\,ms). Each press swithes the pen mode from just moving around to drawing on the canvas.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{ll}
+\toprule
+Parameter & Value \\
+\midrule
+Sample period & 4\,$\mu$s (100 cycles) \\
+RC time constant & 150\,$\mu$s (15\,k$\Omega$, 10\,nF) \\
+Samples per reading & 512 \\
+Resolution & 0--512 \\
+Deadzone & 40 counts \\
+Cursor position & 16-bit, 1024 units per canvas pixel \\
+Switch debounce & 10.5\,ms \\
+\bottomrule
+\end{tabular}
+\caption{Joystick and ADC parameters.}
+\label{tab:adc}
+\end{table}
+
+
 \subsection{Canvas and Brush}
 \subsection{Neural Network}
 \subsection{Inference Engine}
