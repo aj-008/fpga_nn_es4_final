@@ -4,6 +4,7 @@
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{graphicx}
+\usepackage{tabularx}
 \usepackage{booktabs}
 \usepackage{hyperref}
 \usepackage{circuitikz}
@@ -12,10 +13,10 @@
 \title{Handwritten Digit Recognition on an FPGA\\[4pt]}
 \author{%
   \begin{tabular}{c@{\hspace{2em}}c@{\hspace{2em}}c}
-    Rhys de Haan & Charles Obeng-Ansong & Onyx Ward
+    Rhys de Haan & AJ Romeo & Onyx Ward
   \end{tabular}\\[1ex]
   \begin{tabular}{c@{\hspace{2em}}c}
-    Peter Wiehler & AJ Romeo
+    Peter Wiehler & Charles Obeng-Ansong
   \end{tabular}}
 \date{December 18, 2026}
 
@@ -109,6 +110,13 @@ prediction is shown alongside the drawing.}
 
 \section{Technical Description} \label{sec:technical}
 
+\subsection{System Architecture}
+
+Figure~\ref{fig:architecture} shows the top-level modules and how they connect.
+\texttt{top.sv} contains almost no logic of its own. It generates the clock and
+reset, instantiates five modules, and wires them together using three shared
+\texttt{struct} types. Keeping the top thin meant each of us could
+build and test a module on our own against a fixed interface.
 
 \begin{figure}[h]
 \centering
@@ -159,14 +167,106 @@ prediction is shown alongside the drawing.}
 \draw[arr] (10.8, 1.8) -- node[lbl, right]{timing} (10.8, 0.6);
 \draw[arr] (comp) -- node[lbl, above, pos=0.5]{VGA} (mon);
 \end{tikzpicture}
-\caption{Module-level architecture. Gray blocks are off-chip; everything inside the dashed box runs on the FPGA from a single 25\,MHz clock.}
+\caption{Module-level architecture. Gray blocks are off-chip. Everything inside the dashed box runs on the FPGA.}
 \label{fig:architecture}
 \end{figure}
 
+\paragraph{Clock and reset}
+Our design runs on a 25\,MHz clock. A PLL generates this
+clock from the UPduino's 12\,MHz oscillator, and 25\,MHz is close to the
+25.175\,MHz pixel clock that the VGA expects. With only one clock
+there are no clock-domain crossings, so the classifier, the canvas, and the
+display all exchange data directly, with no synchronizers. The system
+reset \texttt{sys\_rst} combines two sources:
+\begin{itemize}
+  \item \textbf{Power-on reset:} Reset is held while the PLL is unlocked, then
+        for 15 more cycles after it locks. This was put in place so no module can run 
+        while the clock has not stabilized.
+  \item \textbf{Reset button:} The button passes through a two flip-flop
+        synchronizer. It is asynchronous to the clock and could otherwise cause
+        metastability.
+\end{itemize}
+Reset is also the only way to clear the canvas (\texttt{clear\_pulse} is tied
+low), so pressing the button starts a new drawing by resetting the whole screen and NN.
 
 
+\paragraph{Shared types} 
+Modules communicate through the three structs defined in
+\texttt{types.svh} (Table~\ref{tab:types}). Grouping related signals into a
+struct kept the port lists short, and a width change only had to be made in one
+place.
 
-\subsection{System Architecture}
+\begin{table}[h]
+\centering
+\begin{tabular}{llp{7.2cm}}
+\toprule
+Type & Fields & Use \\
+\midrule
+\texttt{cursor\_t} & \texttt{x}, \texttt{y} (16 each), \texttt{pen} (1) &
+  Cursor position and whether the pen is down. Produced by the joystick
+  module, read by the canvas and the compositor. \\
+\texttt{bounds\_t} & \texttt{min\_x}, \texttt{max\_x}, \texttt{min\_y},
+  \texttt{max\_y} (6 each) &
+  Box of the painted pixels in canvas coordinates. Produced by the canvas, read by the classifier. \\
+\texttt{result\_t} & \texttt{valid} (1), \texttt{digit} (4), \texttt{bars} (70) &
+  Classifier output (predicted digit and one 7-bit confidence-bar length
+  for each digit). Produced by the classifier, read by the
+  compositor. \\
+\bottomrule
+\end{tabular}
+\caption{Shared interface types (\texttt{types.svh})}
+\label{tab:types}
+\end{table}
+
+\paragraph{Canvas interface.}
+The canvas is the user facing part of the design. Each of the other three modules uses it
+through its own port:
+\begin{itemize}
+  \item \textbf{Joystick:} writes through the \texttt{cursor} input. While the
+        pen is down, the canvas paints a square under the
+        cursor. \texttt{BRUSH\_SIZE} is a single top-level parameter shared
+        with the compositor.
+  \item \textbf{Display:} reads one pixel per clock through
+        \texttt{rd\_addr0}/\texttt{canvas\_px1}.
+  \item \textbf{Classifier:} reads through \texttt{src\_addr}/\texttt{src\_px}
+        when it copies the drawing.
+\end{itemize}
+Addresses contain a 6-bit row and a 6-bit column. Alongside the pixels,
+the canvas reports \texttt{bounds}, \texttt{empty}, and \texttt{dirty}, which
+the classifier uses to decide when to run (Section~\ref{sec:classifier-control}).
+
+The numeric suffixes on display signals mark pipeline stages. The VGA timing
+generator produces the stage-0 signals (\texttt{col0}, \texttt{row0},
+\texttt{hs0}, \texttt{vs0}). The canvas RAM's read returns a pixel
+one cycle later (\texttt{canvas\_px1}), so the compositor delays the sync
+signals to match.
+
+
+\paragraph{Source layout}
+Table~\ref{tab:files} maps each part of the design to its source files.
+
+\begin{table}[h]
+\centering
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}X}
+\toprule
+File & Role \\
+\midrule
+\texttt{rtl/top.sv}, \texttt{rtl/types.svh} & Clock, reset, wiring, shared types \\
+\texttt{rtl/input/joystick.sv} & Comparator ADC and cursor/pen control \\
+\texttt{rtl/canvas.sv} & Canvas RAM and brush \\
+\texttt{rtl/nn/classifier.sv} & Classifier control \\
+\texttt{rtl/nn/engine.sv} & Network layers \\
+\texttt{rtl/nn/mac.sv}, \texttt{requant.sv}, \texttt{rom.sv} & MAC datapath, requantization, weight/bias ROM \\
+\texttt{rtl/video/vga\_controller.sv} & VGA timing \\
+\texttt{rtl/video/vga\_compositor.sv} & Draws the canvas, cursor, bars, and digit \\
+\texttt{rtl/video/digit\_font.sv}, \texttt{vga\_assets2.sv}, \texttt{prereq.sv} & Display assets and helpers \\
+\bottomrule
+\end{tabularx}
+\caption{Source files}
+\label{tab:files}
+\end{table}
+
+
 \subsection{Input: Joystick and ADC}
 
 The joystick module we used outputs two analog voltages (0--3.3\,V, one per axis) and a push-button switch. Because the UPduino has no analog inputs, we
@@ -252,7 +352,7 @@ The stick outputs the cursor velocity, not position, so we use a four-stage pipe
 
 Position is kept in 16-bit, with 1024 sub-steps per canvas pixel. This allows a small deflection move the cursor by a fraction of a pixel and gives a much smoother output compared to a grid-based implementation. At full deflection, the cursor moves at about 107 pixels per second, so it can cross a 56-pixel canvas in half a second.
 
-\paragraph{Pen switch.}
+\paragraph{Pen switch}
 The switch is synchronized through two flip flops and then debounced. A new level is accepted only
 after it has been stable for $2^{18}$ cycles (10.5\,ms). Each press swithes the pen mode from just moving around to drawing on the canvas.
 
@@ -271,7 +371,7 @@ Cursor position & 16-bit, 1024 units per canvas pixel \\
 Switch debounce & 10.5\,ms \\
 \bottomrule
 \end{tabular}
-\caption{Joystick and ADC parameters.}
+\caption{Joystick and ADC parameters}
 \label{tab:adc}
 \end{table}
 
