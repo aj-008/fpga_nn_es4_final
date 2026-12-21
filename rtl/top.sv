@@ -4,7 +4,7 @@ module top #(
     parameter int BRUSH_SIZE = 4
 ) (
     input  logic       osc,     // 12 MHz oscillator
-    input  logic       rst,     // reset button
+    input  logic       rst,     // clear button, active low
     input  logic       cmp_x,   // LM339 outputs
     input  logic       cmp_y,
     input  logic       joy_sw,  // joystick SW
@@ -23,10 +23,11 @@ module top #(
   );
 
   // ff sync for the reset button
-  logic rst_s1 = 1'b0, rst_s2 = 1'b0;
+  logic rst_s1 = 1'b0, rst_s2 = 1'b0, rst_prev = 1'b0;
   always_ff @(posedge clk) begin
     rst_s1 <= ~rst;
     rst_s2 <= rst_s1;
+    rst_prev <= rst_s2;
   end
 
   // por: power-on reset is held until the PLL locks
@@ -44,7 +45,7 @@ module top #(
   end
 
   logic sys_rst;
-  assign sys_rst = por | rst_s2;
+  assign sys_rst = por;
 
   // VGA timing
   logic vid0, hs0, vs0;
@@ -63,10 +64,13 @@ module top #(
   logic [4:0] cell_x, cell_y;
   cursor_t cursor;
   logic [9:0] adc_x, center_x;
+  logic clear_pulse, copy_start;
+  logic joy_rst;
+  assign joy_rst = sys_rst | clear_pulse;
 
   joystick joy (
       .clk(clk),
-      .rst(sys_rst),
+      .rst(joy_rst),
       .cmp_x(cmp_x),
       .cmp_y(cmp_y),
       .sw(joy_sw),
@@ -81,12 +85,11 @@ module top #(
       .center_x()
   );
 
-  logic clear_pulse, copy_start;
   logic [11:0] rd_addr0, src_addr;
   logic canvas_px1, src_px;
   bounds_t bounds;
   logic empty, dirty;
-  assign clear_pulse = 1'b0;  // canvas clears on reset
+  assign clear_pulse = rst_s2 && !rst_prev;
 
   canvas #(.BRUSH_SIZE(BRUSH_SIZE)) canvas (
       .clk(clk),

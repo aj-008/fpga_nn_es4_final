@@ -116,45 +116,50 @@ module joystick (
   logic under_x, under_y;
 
   always_ff @(posedge clk) begin
-    v1 <= valid && ready;
-    v2 <= v1;
-    v3 <= v2;
-
-    // 1: direction and size of deflection
-    if (valid) begin
-      neg_x <= adc_x < center_x;
-      neg_y <= adc_y < center_y;
-      mag_x <= (adc_x < center_x) ? center_x - adc_x : adc_x - center_x;
-      mag_y <= (adc_y < center_y) ? center_y - adc_y : adc_y - center_y;
-    end
-    // 2: speed
-    if (v1) begin
-      if (mag_x > DEADZONE || mag_y > DEADZONE) begin
-        step_x <= speed(mag_x) << 2;
-        step_y <= speed(mag_y) << 2;
-      end else begin
-        step_x <= 10'd0;
-        step_y <= 10'd0;
-      end
-    end
-    // 3: candidate positions
-    if (v2) begin
-      up_x    <= {1'b0, pos_x} + {7'd0, step_x};
-      up_y    <= {1'b0, pos_y} + {7'd0, step_y};
-      dn_x    <= pos_x - {6'd0, step_x};
-      dn_y    <= pos_y - {6'd0, step_y};
-      under_x <= pos_x < {6'd0, step_x};
-      under_y <= pos_y < {6'd0, step_y};
-    end
-    // 4: clamp to the canvas
     if (rst) begin
+      v1 <= 1'b0;
+      v2 <= 1'b0;
+      v3 <= 1'b0;
       pos_x <= POS_CENTER;
       pos_y <= POS_CENTER;
-    end else if (v3) begin
-      if (neg_x) pos_x <= under_x ? 16'd0 : dn_x;
-      else pos_x <= (up_x > {1'b0, POS_MAX}) ? POS_MAX : up_x[15:0];
-      if (neg_y) pos_y <= under_y ? 16'd0 : dn_y;
-      else pos_y <= (up_y > {1'b0, POS_MAX}) ? POS_MAX : up_y[15:0];
+    end else begin
+      v1 <= valid && ready;
+      v2 <= v1;
+      v3 <= v2;
+
+      // 1: direction and size of deflection
+      if (valid) begin
+        neg_x <= adc_x < center_x;
+        neg_y <= adc_y < center_y;
+        mag_x <= (adc_x < center_x) ? center_x - adc_x : adc_x - center_x;
+        mag_y <= (adc_y < center_y) ? center_y - adc_y : adc_y - center_y;
+      end
+      // 2: speed
+      if (v1) begin
+        if (mag_x > DEADZONE || mag_y > DEADZONE) begin
+          step_x <= speed(mag_x) << 2;
+          step_y <= speed(mag_y) << 2;
+        end else begin
+          step_x <= 10'd0;
+          step_y <= 10'd0;
+        end
+      end
+      // 3: candidate positions
+      if (v2) begin
+        up_x    <= {1'b0, pos_x} + {7'd0, step_x};
+        up_y    <= {1'b0, pos_y} + {7'd0, step_y};
+        dn_x    <= pos_x - {6'd0, step_x};
+        dn_y    <= pos_y - {6'd0, step_y};
+        under_x <= pos_x < {6'd0, step_x};
+        under_y <= pos_y < {6'd0, step_y};
+      end
+      // 4: clamp to the canvas
+      if (v3) begin
+        if (neg_x) pos_x <= under_x ? 16'd0 : dn_x;
+        else pos_x <= (up_x > {1'b0, POS_MAX}) ? POS_MAX : up_x[15:0];
+        if (neg_y) pos_y <= under_y ? 16'd0 : dn_y;
+        else pos_y <= (up_y > {1'b0, POS_MAX}) ? POS_MAX : up_y[15:0];
+      end
     end
   end
 
