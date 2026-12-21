@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.3.22)  21 DEC 2026 14:21
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.3.22)  21 DEC 2026 15:56
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -893,13 +893,13 @@ LaTeX Warning: `h' float specifier changed to `ht'.
 LaTeX Warning: `h' float specifier changed to `ht'.
 
 [5{/usr/local/texlive/2026/texmf-dist/fonts/enc/dvips/lm/lm-mathex.enc}]
-[6] [7]
-Overfull \hbox (12.07329pt too wide) in paragraph at lines 566--571
+[6] [7] [8]
+Overfull \hbox (12.07329pt too wide) in paragraph at lines 612--617
 []\T1/lmr/m/n/10.95 In sim-u-la-tion the re-sult-ing en-gine takes 93,880 cy-cl
 es per in-fer-ence, or about 3.74ms at 25.125MHz.
  []
 
-[8] [9] (./report.aux)
+[9] [10] [11] (./report.aux)
  ***********
 LaTeX2e <2025-11-01>
 L3 programming layer <2026-01-19>
@@ -908,9 +908,9 @@ Package rerunfilecheck Info: File `report.out' has not changed.
 (rerunfilecheck)             Checksum: 6178AD23274180B3CF95EC9427B8C8F3;2943.
  ) 
 Here is how much of TeX's memory you used:
- 40456 strings out of 467525
- 971285 string characters out of 5418982
- 1633979 words of memory out of 5000000
+ 40463 strings out of 467525
+ 971354 string characters out of 5418982
+ 1632662 words of memory out of 5000000
  68861 multiletter control sequences out of 15000+600000
  703543 words of font info for 89 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
@@ -929,10 +929,10 @@ t/fonts/type1/public/lm/lmsy10.pfb></usr/local/texlive/2026/texmf-dist/fonts/ty
 pe1/public/lm/lmsy8.pfb></usr/local/texlive/2026/texmf-dist/fonts/type1/public/
 lm/lmtt10.pfb></usr/local/texlive/2026/texmf-dist/fonts/type1/public/lm/lmtt8.p
 fb>
-Output written on report.pdf (9 pages, 318252 bytes).
+Output written on report.pdf (11 pages, 325217 bytes).
 PDF statistics:
- 280 PDF objects out of 1000 (max. 8388607)
- 232 compressed objects within 3 object streams
- 59 named destinations out of 1000 (max. 500000)
+ 294 PDF objects out of 1000 (max. 8388607)
+ 244 compressed objects within 3 object streams
+ 66 named destinations out of 1000 (max. 500000)
  189 words of extra memory for PDF output out of 10000 (max. 10000000)
 

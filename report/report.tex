@@ -372,6 +372,52 @@ Switch debounce & 10.5\,ms \\
 
 
 \subsection{Canvas and Brush}
+
+The canvas stores the drawing as a 56$\times$56 grid of binary cells. A
+cell is one when it has been painted and zero when it is blank. The grid
+contains 3136 bits, addressed in row-major order as $56y+x$. This is the
+resolution seen by the classifier; the compositor scales each cell for the
+VGA display. Keeping the drawing binary saves memory and makes the first
+layer of the network a lot simpler to implement.
+
+\paragraph{Painting}
+The joystick reports a position and a pen state. While the pen is down, the
+canvas paints a square at that position. The default brush is
+4$\times$4 cells, with its size set by the top-level \texttt{BRUSH\_SIZE}
+parameter. The position has 1024 sub-steps per cell. The brush origin is
+computed from this finer position and clamped so the entire square remains
+inside the canvas, including at its edges. The compositor uses the same
+origin calculation to show the brush footprint as the cursor.
+
+A single memory write updates one cell per clock, so two counters walk
+through the brush's rows and columns. For the default brush, one complete
+4$\times$4 sweep takes 16 clocks, about 0.64\,$\mu$s at 25.125\,MHz. The
+coordinates and write enable use registers to help meet timing requirements.
+Painting continues while the pen is down, and the counters return to 
+the first brush cell when it is lifted.
+
+\paragraph{Memory and clearing}
+The canvas maintains two identical RAM copies. Both receive the same paint
+and clear writes; one is read by the compositor and the other by the
+classifier. This allows display and classifier reads to use independent
+addresses while painting continues. Each RAM read is synchronous and returns
+the requested cell one clock later.
+
+At startup or on a clear pulse, a counter walks through all 3136 addresses
+and writes zero to both copies. Clear takes priority over painting and takes
+approximately 0.125\,ms at 25.125\,MHz. The same button also resets the
+cursor position and pen state, as described in the clock and reset section.
+
+\paragraph{Bounds and change tracking}
+The canvas keeps the minimum and maximum painted row and column. The first
+painted cell initializes the bounds; later writes extend them when needed.
+The classifier uses these bounds to center the drawing before inference.
+The canvas also reports whether it is empty and sets a dirty flag when a
+cell is painted. The classifier clears the dirty flag when it starts a copy;
+a later paint sets it again, allowing another inference after the current one.
+A clear marks the canvas empty and clears the dirty flag.
+
+
 \subsection{Neural Network}
 
 A neural network is a sequence of arithmetic operations whose constants are
@@ -571,8 +617,8 @@ drawing and seeing a result.
 
 \subsection{Classifier Control}\label{sec:classifier-control}
 
-The canvas tracks the bounding box of its painted cells and sets a dirty flag
-when the drawing changes. When the classifier is idle and the canvas is dirty
+The canvas tracks the bounding box of its painted cells, and sets a dirty flag
+when the drawing changes. When the classifier is idle, and the canvas is dirty
 and nonempty, it uses the bounds to center a copy in a separate memory. The
 engine reads this copy for inference, so its input stays stable while the user
 continues drawing. Painting can also occur while the copy is being made, so
@@ -584,10 +630,55 @@ winning digit for each output and converts it to a bar length. It publishes the
 new digit and all ten bars together. These bars show relative scores; they are
 not calibrated probabilities.
 \subsection{VGA Display}
+
+The display is generated one pixel at a time rather than stored as a full
+screen image. The VGA timing controller counts through 800 pixel clocks per
+line and 525 lines per frame, including blanking and synchronization periods.
+The visible region is 640$\times$480 pixels. At 25.125\,MHz this gives a
+refresh rate of approximately 59.8\,Hz. The controller supplies the current
+pixel coordinates, a video-active signal, and horizontal/vertical sync
+to the compositor.
+
+\paragraph{Drawing the interface}
+For each visible pixel, the compositor selects a color from the current
+coordinates, the canvas pixel, the cursor state, and the classifier result.
+Each canvas cell occupies a 7$\times$7 square on the display, producing a
+392$\times$392 drawing area. To find the corresponding cell, the compositor
+divides the display coordinates by seven and forms the canvas RAM address.
+For coordinates in this region, the division is implemented exactly using
+shifts and additions: $\lfloor v/7\rfloor = (293v) \mathbin{\mathrm{>>}} 11$.
+This avoids a generic divider in the time-sensitive pixel path.
+
+The cursor is an outline of the brush footprint, using the same clamped brush
+origin as the canvas. It is blue when the pen is up and green when it is
+down. The cursor takes priority over the painted cells, which are white on a
+black background. A gray border separates the canvas from the rest of the
+interface.
+
+The right side shows ten digit labels and score bars, along with a larger
+predicted digit. The winning label and bar are green, and the other filled
+bars are white on gray tracks. The bar lengths are derived from score
+differences, as described in the classifier section. Digit shapes are stored
+in a small bitmap ROM: the labels use 16$\times$16 glyphs, while the large
+digit uses a 32$\times$32 glyph scaled four times in each direction. The same
+font reader is shared because the labels and large digit occupy different
+screen regions.
+
+\paragraph{Aligning the pipeline}
+Canvas and font reads are synchronous, so their pixel data arrives one clock cycle
+after the address. The compositor registers the coordinates, video-active
+signal, sync signals, and relevant result information to match that delay.
+It then registers the selected RGB color and sync outputs together. This
+keeps the drawn features aligned with the VGA timing while avoiding a
+full-screen framebuffer.
 \subsection{Timing at 25 MHz}
 
 \section{Results}
 \subsection{Demonstration}
+
+During the showcase, our complete system ran on the FPGA with the joystick
+and VGA display. We observed that drawing and digit recognition worked
+nearly flawlessly.
 \subsection{Metrics}
 
 In simulation, the inference engine takes 93,880 clock cycles per drawing, or
@@ -599,6 +690,27 @@ Do note that these are software evaluations of the exported integer model,
 not measured accuracy on actual joystick drawings.
 \subsection{Known Bugs and Limitations}
 \subsection{Future Improvements}
+Originally, we planned to use a PS/2 mouse for drawing. A mouse could give
+the user more direct control over the cursor, with the left button drawing
+and the right button acting as an eraser. We also wanted to use the scroll
+wheel to change the brush size while drawing. These controls would make it
+possible to correct part of a digit without clearing the entire canvas.
+
+The mouse interface needed to connect a 5\,V device to the FPGA's 3.3\,V
+I/O. During development, the voltage level shifter used for this connection
+did not work as expected. We therefore switched to the joystick for the 
+final showcase. The joystick provided a working way to draw, 
+but the demonstrated interface has a fixed brush size and clears the 
+whole canvas when the reset button is pressed.
+
+A future version could revisit the PS/2 interface, starting by checking the
+level shifting and communication with a working mouse. The existing mouse
+reader handles movement and buttons, but wheel input would need additional
+driver work. The canvas would also need an erase operation and a way to
+update its bounding box when an erased cell was on the edge of the drawing.
+The current brush size is a build-time parameter, so changing it with the
+wheel would also require a runtime size input shared by the canvas and cursor
+renderer.
 
 \section{Reflection}
 \subsection{What Went Well}
