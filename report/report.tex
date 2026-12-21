@@ -6,6 +6,7 @@
 \usepackage{graphicx}
 \usepackage{tabularx}
 \usepackage{booktabs}
+\usepackage{amsmath}
 \usepackage{hyperref}
 \usepackage{circuitikz}
 \usetikzlibrary{positioning, fit, arrows.meta, backgrounds, calc}
@@ -27,9 +28,11 @@
  Our goal was to run neural net inference entirely on an FPGA. What we created was 
  a network that runs real time inference to predict a user drawn digit. The user 
  draws a digit with the joystick, the canvas is sent through a three stage CNN, and 
- the output is displayed on a VGA display. The current drawing, model logits as 
- confidence bars, and the predicted digit are shown on the display. The model reaches 
- TODO \% accuracy on MNIST inputs and TODO \% accuracy on joystick inputs.
+ the output is displayed on a VGA display. The current drawing, relative score bars, and the predicted digit are shown
+ on the display. The model reaches
+ 98.83\% accuracy on binary MNIST test inputs. On simulated joystick-style
+ drawings it reaches 97.73\%; accuracy on real joystick drawings was not
+ measured systematically, but during testing and our showcase it rarely ever failed.
 
  The network was trained in Python on the MNIST dataset. We chose to use integer 
  arithmetic in training to simulate the FPGA so that the resulting weights would
@@ -41,7 +44,7 @@
  \subsection{Design Constraints}
  Our prominent constraints came from the chip's logic and RAM limits. With only 
  5280 logic cells, 30 4Kbit blocks of RAM, 8 DSP blocks and no analog inputs, 
- we desined our pipeline to account for these restrictions, using \texttty{apio}'s 
+ we designed our pipeline to account for these restrictions, using \texttt{apio}'s
  reporting to guide our resource distribution.
     
 \begin{itemize}
@@ -49,9 +52,9 @@
         an LM339 comparator and an RC network driven by the FPGA.
   \item \textbf{Memory:} the weights alone take about 67\,Kbit, roughly half
         the chip's block RAM, which bounded the size of the network.
-  \item \textbf{Logic:} instead of building parallel multipliers, we reuse a
-        single pipelined multiply-accumulate datapath, on one DSP block, for
-        every layer. The final design uses 82\% of the logic cells
+  \item \textbf{Logic:} the convolution uses parallel conditional adders for binary pixels,
+        while the fully connected layers reuse one pipelined
+        multiply-accumulate datapath on a DSP block. The final design uses 82\% of the logic cells
         and 80\% of the block RAM.
   \item \textbf{Clock:} The VGA needs a 25\,MHz pixel clock, which
         a PLL derives from the board's 12\,MHz oscillator. The whole design
@@ -63,9 +66,8 @@ Section~\ref{sec:technical} covers each of these trade-offs in detail.
 From a high level our interface is as follows: the user picks up the joystick and 
 uses it to move around the cursor on the vga display. Clicking the joystick switch 
 begins the drawing mode, where paint is deposited on the canvas underneath the cursor. 
-The canvas is continually copied over and sent to the CNN where the inference ocurrs. 
-The display is updated with the CNN's predicted values and the logits in the form of 
-confidence bars. 
+When the canvas changes, it is copied and sent to the CNN for inference.
+The display is updated with the CNN's predicted values and the relative score bars.
 
 \begin{figure}[h]
 \centering
@@ -176,19 +178,12 @@ Our design runs on a 25\,MHz clock. A PLL generates this
 clock from the UPduino's 12\,MHz oscillator, and 25\,MHz is close to the
 25.175\,MHz pixel clock that the VGA expects. With only one clock
 there are no clock-domain crossings, so the classifier, the canvas, and the
-display all exchange data directly, with no synchronizers. The system
-reset \texttt{sys\_rst} combines two sources:
-\begin{itemize}
-  \item \textbf{Power-on reset:} Reset is held while the PLL is unlocked, then
-        for 15 more cycles after it locks. This was put in place so no module can run 
-        while the clock has not stabilized.
-  \item \textbf{Reset button:} The button passes through a two flip-flop
-        synchronizer. It is asynchronous to the clock and could otherwise cause
-        metastability.
-\end{itemize}
-Reset is also the only way to clear the canvas (\texttt{clear\_pulse} is tied
-low), so pressing the button starts a new drawing by resetting the whole screen and NN.
-
+display all exchange data directly. Asynchronous external inputs still require synchronizers. The system
+reset \texttt{sys\_rst} is held while the PLL is unlocked, then for 15 more
+cycles after it locks. The active-low button is synchronized through two
+flip-flops and produces a clear pulse on a press. This clears the canvas and
+current result, returns the cursor to the center, and lifts the pen. The
+joystick recalibrates after a clear, so the stick should be at rest.
 
 \paragraph{Shared types} 
 Modules communicate through the three structs defined in
@@ -231,7 +226,7 @@ through its own port:
   \item \textbf{Classifier:} reads through \texttt{src\_addr}/\texttt{src\_px}
         when it copies the drawing.
 \end{itemize}
-Addresses contain a 6-bit row and a 6-bit column. Alongside the pixels,
+Addresses are 12-bit linear offsets, calculated as $56y+x$ from the row and column. Alongside the pixels,
 the canvas reports \texttt{bounds}, \texttt{empty}, and \texttt{dirty}, which
 the classifier uses to decide when to run (Section~\ref{sec:classifier-control}).
 
@@ -310,8 +305,8 @@ up to 3.3\,V, so the FPGA input stays within its rated voltage. The FPGA drives
 \paragraph{How the converter works}
 The comparator outputs whether the stick voltage is above or below the RC node 
 voltage. We sample the result every 4\,$\mu$s (100 cycles at 25\,MHz) and copy 
-it to \textt{fb\_x}. If the stick is higher, \textt{fb\_x} drives high and 
-charges the RC node. If the stick is lower, \textt{fb\_x} drives low and the 
+it to \texttt{fb\_x}. If the stick is higher, \texttt{fb\_x} drives high and
+charges the RC node. If the stick is lower, \texttt{fb\_x} drives low and the
 capacitor discharges slightly. The time constant of the RC network is $\tau = RC = 150\,\mu$s, meaning that each step moves the voltage only slightly. The 
 capacitor can therefore average the feedback, and the loop essentially chases
 the stick voltage. 
@@ -378,14 +373,230 @@ Switch debounce & 10.5\,ms \\
 
 \subsection{Canvas and Brush}
 \subsection{Neural Network}
+
+A neural network is a sequence of arithmetic operations whose constants are
+chosen by training. Those constants are called \emph{weights} and \emph{biases}.
+For each labeled example, the training program compares the network's output
+with the correct digit and adjusts the constants to reduce the error. Once
+training is finished, inference means applying those fixed constants to a new
+drawing; the FPGA does not change them.
+
+Our network is a convolutional neural network (CNN) with three layers that
+have learned weights. Its input is the 56$\times$56 binary canvas and its
+output is ten signed numbers, one for each digit. The largest number selects
+the prediction. These numbers are called \emph{scores} or \emph{logits}; a
+larger score indicates a stronger preference, but they are not probabilities.
+
+\paragraph{Convolution}
+The first layer looks for patterns in small parts of the drawing. A filter is
+a 5$\times$5 array of 25 weights. At each position, the layer multiplies
+those weights by the corresponding pixels, adds the products, and adds a
+bias. It repeats the calculation as the filter moves across the image. The
+same 25 weights are reused at every position, so a pattern can be detected in
+different parts of the canvas without a separate set of weights for each.
+We use 20 independently learned filters; the resulting arrays of responses are
+called \emph{feature maps}. A filter may respond strongly to a pattern such
+as an edge or a corner, although the training process chooses the actual
+patterns.
+
+Our convolution uses a dilation of two: adjacent filter weights sample pixels
+two cells apart. Thus a 5$\times$5 filter covers a 9$\times$9 area while still
+using only 25 weights. If $p_{y,x}$ is an input pixel, $w_{k,i,j}$ is a
+weight in filter $k$, and $b_k$ is its bias, one output of the convolution is
+\[
+  z_{k,y,x} = b_k + \sum_{i=0}^{4}\sum_{j=0}^{4}
+    w_{k,i,j}\,p_{y+2i,x+2j}.
+\]
+The factors of two in the pixel indices represent the dilation. We do not pad
+the image at its edges, so moving this filter over a 56$\times$56 input
+produces a 48$\times$48 map for each filter.
+
+\paragraph{Activation and pooling}
+After the convolution we apply ReLU, which replaces negative values with zero
+and leaves positive values unchanged. This nonlinear operation lets the
+layers represent more than a single weighted sum. We then apply max pooling:
+for each nonoverlapping 12$\times$12 region of a feature map, we keep its
+largest value. Pooling records the strongest response in that region and
+reduces each 48$\times$48 map to 4$\times$4. Across 20 maps this gives 320
+values for the next layer. In terms of the convolution result $z$, the ReLU
+and the pooled output $p$ at pool row $r$ and column $c$ are
+\[
+  a_{k,y,x} = \max(0,z_{k,y,x}), \qquad
+  p_{k,r,c} = \max_{0\leq u,v<12} a_{k,12r+u,12c+v}.
+\]
+
+\paragraph{Fully connected layers}
+Each of the next layer's 24 outputs is a weighted sum of all 320 pooled
+values, plus a bias. It can therefore combine patterns from different filters
+and parts of the drawing. We apply ReLU again, then use a final fully
+connected layer to combine the 24 values into ten scores. These operations are
+weighted sums like the convolution, but each output has its own weights for
+all inputs rather than sharing a filter across image positions. If $p_i$
+represents the 320 pooled values arranged into a list, the two layers compute
+\[
+  h_j = \max\!\left(0, b^{(1)}_j + \sum_{i=0}^{319} w^{(1)}_{j,i}p_i\right),
+  \qquad
+  s_d = b^{(2)}_d + \sum_{j=0}^{23} w^{(2)}_{d,j}h_j,
+  \qquad
+  \hat d = \operatorname*{arg\,max}_{0\leq d<10} s_d.
+\]
+Here $h_j$ is a hidden-layer output, $s_d$ is the score for digit $d$, and
+$\hat d$ is the predicted digit. These equations describe the trained model;
+the FPGA implements the sums using the integer scaling and rounding described
+below.
+
+\paragraph{Training and export}
+We trained the network in Python using labeled MNIST digit images. During
+training we changed the images' size, rotation and shear, converted them to
+binary, and included thicker and stepped strokes to approximate the joystick
+and square brush. The model was first trained in floating point, then trained
+with simulated integer rounding and quantization so its weights could adapt
+to the FPGA arithmetic. Batch normalization, used to help training, is
+folded into the weights and biases before export. The FPGA stores 8420 signed
+8-bit weights and 54 signed 16-bit biases in ROM.
+
 \subsection{Inference Engine}
-\subsection{Classifier Control}
+
+Our initial engine design used a shared multiply-accumulate (MAC) datapath 
+to calculate convolution outputs one at a time. This saved hardware, 
+but repeated many pixel reads and arithmetic operations for overlapping 
+filter windows. We then added a small tile cache and parallel convolution lanes, 
+pipelined the long paths, and simplified the datapath for the 25\,MHz system clock.
+Finally, we extended the same engine to handle the 56$\times$56 input. 
+These changes trade some logic and control complexity for a shorter inference 
+time, while keeping the design within the FPGA's resources.
+
+Figure~\ref{fig:engine} shows the shared datapath and how the convolution
+and dense layers use it over time.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+    font=\scriptsize,
+    block/.style={draw, thick, rounded corners=2pt, align=center,
+                  minimum height=0.9cm, fill=white},
+    arr/.style={-{Stealth[length=2mm]}, thick},
+    lbl/.style={font=\scriptsize, fill=white, inner sep=1pt}
+]
+\node[block] (snapshot) at (0,0) {Centered\\canvas RAM};
+\node[block] (tile) at (2.7,0) {10$\times$10\\tile registers};
+\node[block] (conv) at (5.5,0) {18 conditional\\add lanes};
+\node[block] (pool) at (8.3,0) {Max reduction\\and half-tile max};
+\node[block] (rq) at (11.1,0) {Shared requant,\\bias, ReLU};
+\node[block] (weights) at (5.5,1.9) {Weight ROM};
+\node[block] (bias) at (11.1,1.9) {Bias ROM};
+\node[block] (act) at (8.3,-2.0) {Activation RAM\\and phase maximum};
+\node[block] (mac) at (5.5,-2.0) {Dense MAC\\(one DSP)};
+\node[block] (result) at (11.1,-2.0) {Scores and\\argmax};
+\node[block, fill=gray!15] (fsm) at (2.0,-2.0) {Controller\\(FSM)};
+\draw[arr] (snapshot) -- (tile);
+\draw[arr] (tile) -- (conv);
+\draw[arr] (conv) -- (pool);
+\draw[arr] (pool) -- (rq);
+\draw[arr] (weights) -- (conv);
+\draw[arr] (bias) -- (rq);
+\draw[arr] (weights.west) -- ++(-0.4,0) |- (mac.west);
+\draw[arr] (act) -- (mac);
+\draw[arr] (mac.south) -- ++(0,-0.55) -| node[lbl, pos=0.25, below]{dense sum} (rq.south);
+\draw[arr] (rq) -- (act);
+\draw[arr] (rq) -- (result);
+\draw[arr, dashed] (fsm.north) -- ++(0,0.5) -| (tile.south);
+\draw[arr, dashed] (fsm.east) -- (mac.west);
+\end{tikzpicture}
+\caption{Inference datapath. The controller sequences the convolution and
+dense layers; the shared requantization stage is used by both. Convolution
+results are combined across four interleaved passes in activation RAM. Dashed
+arrows indicate representative control signals.}
+\label{fig:engine}
+\end{figure}
+
+\paragraph{Tile reuse and parallel convolution}
+Each pooled output covers a 6$\times$6 group of convolution positions within
+one interleaved grid. Those positions use overlapping 5$\times$5 input windows,
+so together they need only a 10$\times$10 patch of pixels. The engine loads
+that 100-bit patch into registers once and reuses it for all 20 filters at
+that pool position. This avoids reading the same canvas pixels again for
+each overlapping window and filter.
+
+The canvas is binary, so multiplying a pixel by a signed weight only requires
+selecting the weight when the pixel is one, or not when it's zero. The
+engine broadcasts each filter weight to 18 conditional-add accumulators. They
+compute 18 neighboring convolution positions at the same time, arranged as
+three rows of six. Two passes cover the 36 positions in the pool tile. This
+parallelism reduces the convolution work without needing 18 multipliers, at
+the cost of additional adders, registers, and pixel-selection logic.
+
+\paragraph{Pooling before the bias}
+For each filter, the same bias, rounding, and ReLU are applied at every
+position in a pool region. These operations preserve ordering, so taking the
+maximum before applying them gives the same pooled result as applying them to
+each position first. The engine therefore reduces the 18 signed accumulator
+values with a registered comparison tree, combines the two half-tile maxima,
+and applies the shared requantization and bias once. This avoids storing all
+36 convolution results or duplicating that arithmetic for every lane.
+
+\paragraph{Extending to 56$\times$56}
+With dilation two, each convolution samples positions of one row parity and
+one column parity: even/even, even/odd, odd/even, or odd/odd. We treat these
+as four interleaved 28$\times$28 grids and reuse the tile datapath on each.
+For a given filter and pooled output, the engine keeps the maximum of the
+four pass results in activation memory. Together these cover the original
+12$\times$12 pool region, so the result matches the dilated convolution and
+pooling without requiring a datapath four times as wide. The trade-off is
+four passes through the convolution work.
+
+\paragraph{Dense layers and timing}
+The fully connected layers operate on multi-bit activations, so they use a
+shared MAC mapped to one DSP block and a 20-bit accumulator. The
+same requantization stage is used for convolution and both dense layers: it
+rounds and shifts the accumulated value, adds the bias, and applies ReLU and
+saturation for the hidden layers. The output layer retains signed scores.
+Intermediate activations are held in a small RAM rather than in a separate
+register bank for every layer.
+
+A finite state machine sequences tile loading, filter taps, pooling and the
+dense layers. The pixel, weight, bias and activation memories have synchronous
+reads, so the controller primes each read and aligns the returned data with
+the corresponding operation. Registers break up the pixel selection, pooling
+comparison tree, dense multiplication and requantization paths. The controller
+also waits for the last dense product to reach the accumulator before writing
+the result. These pipeline stages add cycles but make the combinational paths
+short enough for the 25\,MHz clock.
+
+In simulation the resulting engine takes 93,880 cycles per inference, or
+about 3.74\,ms at 25.125\,MHz. This is far below a 60\,Hz frame period, leaving
+room for the canvas copy and result display while keeping the single system
+clock used by the VGA interface, and removing the need for a visual delay between
+drawing and seeing a result.
+
+\subsection{Classifier Control}\label{sec:classifier-control}
+
+The canvas tracks the bounding box of its painted cells and sets a dirty flag
+when the drawing changes. When the classifier is idle and the canvas is dirty
+and nonempty, it uses the bounds to center a copy in a separate memory. The
+engine reads this copy for inference, so its input stays stable while the user
+continues drawing. Painting can also occur while the copy is being made, so
+that copy may contain a mixture of old and new pixels. If the canvas changes
+during the copy or inference, the classifier starts another pass afterward.
+
+Once inference finishes, the classifier finds the score difference from the
+winning digit for each output and converts it to a bar length. It publishes the
+new digit and all ten bars together. These bars show relative scores; they are
+not calibrated probabilities.
 \subsection{VGA Display}
 \subsection{Timing at 25 MHz}
 
 \section{Results}
 \subsection{Demonstration}
 \subsection{Metrics}
+
+In simulation, the inference engine takes 93,880 clock cycles per drawing, or
+about 3.74\,ms at 25.125\,MHz. Copying the 3136-cell canvas adds approximately
+0.125\,ms, before the short result publication step. The most recent training
+run achieved 98.83\% accuracy on 10,000 binary MNIST test images and 97.73\%
+on the same images with simulated joystick-style augmentation and centering.
+Do note that these are software evaluations of the exported integer model, 
+not measured accuracy on actual joystick drawings.
 \subsection{Known Bugs and Limitations}
 \subsection{Future Improvements}
 
