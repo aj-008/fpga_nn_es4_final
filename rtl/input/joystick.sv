@@ -27,7 +27,7 @@ module joystick (
     output logic [15:0] pos_x,    // exact position (0..57343)
     output logic [15:0] pos_y,
     output logic        pen,      // 1 = drawing, triggered by sw
-    output logic [ 9:0] adc_x,    // debug: live X reading, 0..512
+    output logic [ 9:0] adc_x,    // debug: X reading, 0..512
     output logic [ 9:0] center_x  // debug: X rest position measured at reset
 );
   localparam logic [15:0] POS_MAX    = 16'd57343;  // 28 * 2048 - 1
@@ -38,8 +38,8 @@ module joystick (
   logic sw1, sw2, sw_clean, sw_prev;
   logic [17:0] sw_cnt;  // sized for a 10.4ms debounce
   always_ff @(posedge clk) begin
-    sw1 <= ~sw;  // 1 = pressed
-    sw2 <= sw1;  // sync
+    sw1 <= ~sw;
+    sw2 <= sw1;
     if (rst) begin
       sw_cnt   <= '0;
       sw_clean <= 1'b0;
@@ -52,7 +52,7 @@ module joystick (
         sw_cnt   <= '0;
       end else sw_cnt <= sw_cnt + 1'b1;
       sw_prev <= sw_clean;
-      if (sw_clean && !sw_prev) pen <= ~pen;  // on press edge detection
+      if (sw_clean && !sw_prev) pen <= ~pen;
     end
   end
 
@@ -77,7 +77,7 @@ module joystick (
   );
 
   // Rest position: average of 16 readings, after skipping the first 16
-  // (RC settling). Keep the stick centered at reset.
+  // Stick should stay centered at rest for an accurate reading
   logic [5:0] cal_cnt;
   logic       ready;
   logic [13:0] sum_x, sum_y;
@@ -102,7 +102,7 @@ module joystick (
     end
   end
 
-  // Movement is pipelined over 4 cycles for timing:
+  // Movement is pipelined over 4 cycles for timing
   //   deflection -> speed -> add/subtract -> clamp
   function automatic logic [9:0] speed(input logic [9:0] mag);
     speed = (mag >> 4) + ((mag > 10'd96) ? ((mag - 10'd96) >> 2) : 10'd0);
@@ -127,14 +127,14 @@ module joystick (
       v2 <= v1;
       v3 <= v2;
 
-      // 1: direction and size of deflection
+      // direction and size of deflection
       if (valid) begin
         neg_x <= adc_x < center_x;
         neg_y <= adc_y < center_y;
         mag_x <= (adc_x < center_x) ? center_x - adc_x : adc_x - center_x;
         mag_y <= (adc_y < center_y) ? center_y - adc_y : adc_y - center_y;
       end
-      // 2: speed
+      // speed
       if (v1) begin
         if (mag_x > DEADZONE || mag_y > DEADZONE) begin
           step_x <= speed(mag_x) << 2;
@@ -144,7 +144,7 @@ module joystick (
           step_y <= 10'd0;
         end
       end
-      // 3: candidate positions
+      // candidate positions
       if (v2) begin
         up_x    <= {1'b0, pos_x} + {7'd0, step_x};
         up_y    <= {1'b0, pos_y} + {7'd0, step_y};
@@ -153,7 +153,7 @@ module joystick (
         under_x <= pos_x < {6'd0, step_x};
         under_y <= pos_y < {6'd0, step_y};
       end
-      // 4: clamp to the canvas
+      // clamp to the canvas
       if (v3) begin
         if (neg_x) pos_x <= under_x ? 16'd0 : dn_x;
         else pos_x <= (up_x > {1'b0, POS_MAX}) ? POS_MAX : up_x[15:0];

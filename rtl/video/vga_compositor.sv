@@ -4,15 +4,19 @@
 module vga_compositor #(
     parameter int BRUSH_SIZE = 4
 ) (
-    input  logic        clk,
-    input  logic [9:0]  col0, row0,
-    input  logic        vid0, hs0, vs0,
-    input  cursor_t     cursor,
-    input  result_t     result,
-    input  logic        canvas_px1,
-    output logic [11:0] rd_addr0,
-    output logic        hsync, vsync,
-    output logic [5:0]  rgb
+    input  logic           clk,
+    input  logic    [ 9:0] col0,
+    row0,
+    input  logic           vid0,
+    hs0,
+    vs0,
+    input  cursor_t        cursor,
+    input  result_t        result,
+    input  logic           canvas_px1,
+    output logic    [11:0] rd_addr0,
+    output logic           hsync,
+    vsync,
+    output logic    [ 5:0] rgb
 );
   // Canvas read address
   // v / 7 for v < 392, as (v * 293) >> 11
@@ -23,7 +27,7 @@ module vga_compositor #(
   endfunction
 
   logic [5:0] cellx0, celly0;
-  logic       in_canvas0;
+  logic in_canvas0;
   assign cellx0     = div7(col0);
   assign celly0     = div7(row0);
   assign rd_addr0   = ({celly0, 6'd0} - {3'd0, celly0, 3'd0}) + {6'd0, cellx0};  // y*56 + x
@@ -33,8 +37,8 @@ module vga_compositor #(
   logic font_small0, font_px1;
   logic [3:0] font_digit0;
   logic [4:0] font_x0, font_y0;
-  logic [3:0] bar_digit0;
-  logic [6:0] bar_width1;
+  logic [ 3:0] bar_digit0;
+  logic [ 6:0] bar_width1;
   logic [69:0] score_bars;
   assign score_bars = result.bars;
   logic bar_winner1, valid1;
@@ -71,8 +75,8 @@ module vga_compositor #(
   logic [9:0] cpx, cpy;
   logic pen1;
   always_ff @(posedge clk) begin
-    cpx <= 10'(brush_origin(cursor.x, BRUSH_SIZE)) * 10'd7;
-    cpy <= 10'(brush_origin(cursor.y, BRUSH_SIZE)) * 10'd7;
+    cpx  <= 10'(brush_origin(cursor.x, BRUSH_SIZE)) * 10'd7;
+    cpy  <= 10'(brush_origin(cursor.y, BRUSH_SIZE)) * 10'd7;
     pen1 <= cursor.pen;
   end
 
@@ -111,7 +115,6 @@ module vga_compositor #(
         if (col1 - 10'd432 < {3'd0, bar_width1}) rgb <= bar_winner1 ? GREEN : WHITE;
         else rgb <= GRAY;
       end else rgb <= BLACK;
-    end
-    else rgb <= BLACK;
+    end else rgb <= BLACK;
   end
 endmodule

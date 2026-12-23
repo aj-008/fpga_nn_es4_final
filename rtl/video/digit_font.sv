@@ -2,7 +2,8 @@ module digit_font (
     input  logic       clk,
     input  logic       small_font,
     input  logic [3:0] digit,
-    input  logic [4:0] x, y,
+    input  logic [4:0] x,
+    y,
     output logic       pixel
 );
   logic [31:0] rows[0:479];
