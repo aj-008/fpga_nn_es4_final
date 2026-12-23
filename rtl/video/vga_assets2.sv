@@ -1,3 +1,8 @@
+// This file was originally used for drawing, but was not included
+// in our final version. See digit_font.sv for the drawing module
+
+//=====================================================================
+
 /*
 All modules in this file are instantiated within the borders in the vga_compositor.sv
 file. Ergo, you don't need to worry about pixels being lit incorrectly

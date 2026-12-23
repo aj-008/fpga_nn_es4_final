@@ -9,7 +9,13 @@
 \usepackage{amsmath}
 \usepackage{hyperref}
 \usepackage{circuitikz}
+\usepackage{xcolor}
 \usetikzlibrary{positioning, fit, arrows.meta, backgrounds, calc}
+
+\setlength{\emergencystretch}{1em}
+
+\newcommand{\todo}[1]{\par\medskip\noindent\colorbox{yellow}{\parbox{\dimexpr\linewidth-2\fboxsep}{\textbf{TO DO:} #1}}\par\medskip}
+\newcommand{\fillin}[1]{\colorbox{yellow}{#1}}
 
 \title{Handwritten Digit Recognition on an FPGA\\[4pt]}
 \author{%
@@ -36,14 +42,14 @@
 
  The network was trained in Python on the MNIST dataset. We chose to use integer 
  arithmetic in training to simulate the FPGA so that the resulting weights would
- better fit the hardware they would be used on. Our input is a 56$\times$56 binary 
+ better fit the hardware they would be used on. Our input is a $56\times56$ binary 
  image. The network applies one convolutional layer followed by max-pooling, a 
  24-unit fully connected layer, and a 10-unit output layer. We exported 8420 
  8-bit weights and 54 16-bit biases to store in FPGA ROM. 
 
  \subsection{Design Constraints}
  Our prominent constraints came from the chip's logic and RAM limits. With only 
- 5280 logic cells, 30 4Kbit blocks of RAM, 8 DSP blocks and no analog inputs, 
+ 5280 logic cells, 30 4\,Kbit blocks of RAM, 8 DSP blocks and no analog inputs, 
  we designed our pipeline to account for these restrictions, using \texttt{apio}'s
  reporting to guide our resource distribution.
     
@@ -106,9 +112,6 @@ the reset button clears the system. The classifier reads the canvas, and its
 prediction is shown alongside the drawing.}
 \label{fig:overview}
 \end{figure}
-
-
-
 
 \section{Technical Description} \label{sec:technical}
 
@@ -262,10 +265,10 @@ File & Role \\
 \end{table}
 
 
-\subsection{Input: Joystick and ADC}
+\subsection{Input: Joystick and ADC}\label{sec:input}
 
 The joystick module we used outputs two analog voltages (0--3.3\,V, one per axis) and a push-button switch. Because the UPduino has no analog inputs, we
-implemented our own ADC from one LM339 comparator and an one RC network per 
+implemented our own ADC from one LM339 comparator and one RC network per 
 axis (Figure~\ref{fig:adc}).
 
 \begin{figure}[h]
@@ -319,7 +322,7 @@ sample window, making each reading
   \texttt{value} \approx 512 \cdot \frac{V_\text{stick}}{3.3\,\mathrm{V}},
   \qquad 0 \le \texttt{value} \le 512 .
 \]
-Each reading takes about 2ms, which gives about 490 readings per second per axis. The comparator output runs asychronously, so the output is passed through 
+Each reading takes about 2\,ms, which gives about 490 readings per second per axis. The comparator output runs asynchronously, so the output is passed through 
 two flip flops to sync the value before it is sampled. 
 
 We needed to provide 5\,V input to the LM339, but in order to keep the FPGA 
@@ -336,8 +339,8 @@ The stick outputs the cursor velocity, not position, so we use a four-stage pipe
   \item Applies a deadzone of 40 counts, so the cursor stays put near rest,
         then maps the deflection $m$ to a step size
         \[
-          \text{step} = 4\left(\left\lfloor \tfrac{m}{16} \right\rfloor
-                    + \left\lfloor \tfrac{\max(m-96,\,0)}{4} \right\rfloor\right)
+          \text{step} = 4\left(\left\lfloor \dfrac{m}{16} \right\rfloor
+                    + \left\lfloor \dfrac{\max(m-96,\,0)}{4} \right\rfloor\right)
         \]
         The second term speeds up large deflections, which gives fine control
         near center and fast travel at full tilt.
@@ -345,11 +348,11 @@ The stick outputs the cursor velocity, not position, so we use a four-stage pipe
   \item Clamps the result to the canvas.
 \end{enumerate}
 
-Position is kept in 16-bit, with 1024 sub-steps per canvas pixel. This allows a small deflection move the cursor by a fraction of a pixel and gives a much smoother output compared to a grid-based implementation. At full deflection, the cursor moves at about 107 pixels per second, so it can cross a 56-pixel canvas in half a second.
+Position is kept in 16-bit, with 1024 sub-steps per canvas pixel. This allows a small deflection to move the cursor by a fraction of a pixel and gives a much smoother output compared to a grid-based implementation. At full deflection, the cursor moves at about 107 pixels per second, so it can cross a 56-pixel canvas in half a second.
 
 \paragraph{Pen switch}
 The switch is synchronized through two flip flops and then debounced. A new level is accepted only
-after it has been stable for $2^{18}$ cycles (10.5\,ms). Each press swithes the pen mode from just moving around to drawing on the canvas.
+after it has been stable for $2^{18}$ cycles (10.4\,ms). Each press switches the pen mode from just moving around to drawing on the canvas.
 
 \begin{table}[h]
 \centering
@@ -363,7 +366,7 @@ Samples per reading & 512 \\
 Resolution & 0--512 \\
 Deadzone & 40 counts \\
 Cursor position & 16-bit, 1024 units per canvas pixel \\
-Switch debounce & 10.5\,ms \\
+Switch debounce & 10.4\,ms \\
 \bottomrule
 \end{tabular}
 \caption{Joystick and ADC parameters}
@@ -373,7 +376,7 @@ Switch debounce & 10.5\,ms \\
 
 \subsection{Canvas and Brush}
 
-The canvas stores the drawing as a 56$\times$56 grid of binary cells. A
+The canvas stores the drawing as a $56\times56$ grid of binary cells. A
 cell is one when it has been painted and zero when it is blank. The grid
 contains 3136 bits, addressed in row-major order as $56y+x$. This is the
 resolution seen by the classifier; the compositor scales each cell for the
@@ -383,7 +386,7 @@ layer of the network a lot simpler to implement.
 \paragraph{Painting}
 The joystick reports a position and a pen state. While the pen is down, the
 canvas paints a square at that position. The default brush is
-4$\times$4 cells, with its size set by the top-level \texttt{BRUSH\_SIZE}
+$4\times4$ cells, with its size set by the top-level \texttt{BRUSH\_SIZE}
 parameter. The position has 1024 sub-steps per cell. The brush origin is
 computed from this finer position and clamped so the entire square remains
 inside the canvas, including at its edges. The compositor uses the same
@@ -391,7 +394,7 @@ origin calculation to show the brush footprint as the cursor.
 
 A single memory write updates one cell per clock, so two counters walk
 through the brush's rows and columns. For the default brush, one complete
-4$\times$4 sweep takes 16 clocks, about 0.64\,$\mu$s at 25.125\,MHz. The
+$4\times4$ sweep takes 16 clocks, about 0.64\,$\mu$s at 25.125\,MHz. The
 coordinates and write enable use registers to help meet timing requirements.
 Painting continues while the pen is down, and the counters return to 
 the first brush cell when it is lifted.
@@ -428,14 +431,14 @@ training is finished, inference means applying those fixed constants to a new
 drawing; the FPGA does not change them.
 
 Our network is a convolutional neural network (CNN) with three layers that
-have learned weights. Its input is the 56$\times$56 binary canvas and its
+have learned weights. Its input is the $56\times56$ binary canvas and its
 output is ten signed numbers, one for each digit. The largest number selects
 the prediction. These numbers are called \emph{scores} or \emph{logits}; a
 larger score indicates a stronger preference, but they are not probabilities.
 
 \paragraph{Convolution}
 The first layer looks for patterns in small parts of the drawing. A filter is
-a 5$\times$5 array of 25 weights. At each position, the layer multiplies
+a $5\times5$ array of 25 weights. At each position, the layer multiplies
 those weights by the corresponding pixels, adds the products, and adds a
 bias. It repeats the calculation as the filter moves across the image. The
 same 25 weights are reused at every position, so a pattern can be detected in
@@ -446,7 +449,7 @@ as an edge or a corner, although the training process chooses the actual
 patterns.
 
 Our convolution uses a dilation of two: adjacent filter weights sample pixels
-two cells apart. Thus a 5$\times$5 filter covers a 9$\times$9 area while still
+two cells apart. Thus a $5\times5$ filter covers a $9\times9$ area while still
 using only 25 weights. If $p_{y,x}$ is an input pixel, $w_{k,i,j}$ is a
 weight in filter $k$, and $b_k$ is its bias, one output of the convolution is
 \[
@@ -454,16 +457,16 @@ weight in filter $k$, and $b_k$ is its bias, one output of the convolution is
     w_{k,i,j}\,p_{y+2i,x+2j}.
 \]
 The factors of two in the pixel indices represent the dilation. We do not pad
-the image at its edges, so moving this filter over a 56$\times$56 input
-produces a 48$\times$48 map for each filter.
+the image at its edges, so moving this filter over a $56\times56$ input
+produces a $48\times48$ map for each filter.
 
 \paragraph{Activation and pooling}
 After the convolution we apply ReLU, which replaces negative values with zero
 and leaves positive values unchanged. This nonlinear operation lets the
 layers represent more than a single weighted sum. We then apply max pooling:
-for each nonoverlapping 12$\times$12 region of a feature map, we keep its
+for each nonoverlapping $12\times12$ region of a feature map, we keep its
 largest value. Pooling records the strongest response in that region and
-reduces each 48$\times$48 map to 4$\times$4. Across 20 maps this gives 320
+reduces each $48\times48$ map to $4\times4$. Across 20 maps this gives 320
 values for the next layer. In terms of the convolution result $z$, the ReLU
 and the pooled output $p$ at pool row $r$ and column $c$ are
 \[
@@ -501,14 +504,14 @@ to the FPGA arithmetic. Batch normalization, used to help training, is
 folded into the weights and biases before export. The FPGA stores 8420 signed
 8-bit weights and 54 signed 16-bit biases in ROM.
 
-\subsection{Inference Engine}
+\subsection{Inference Engine}\label{sec:engine}
 
 Our initial engine design used a shared multiply-accumulate (MAC) datapath 
 to calculate convolution outputs one at a time. This saved hardware, 
 but repeated many pixel reads and arithmetic operations for overlapping 
 filter windows. We then added a small tile cache and parallel convolution lanes, 
 pipelined the long paths, and simplified the datapath for the 25\,MHz system clock.
-Finally, we extended the same engine to handle the 56$\times$56 input. 
+Finally, we extended the same engine to handle the $56\times56$ input. 
 These changes trade some logic and control complexity for a shorter inference 
 time, while keeping the design within the FPGA's resources.
 
@@ -525,7 +528,7 @@ and dense layers use it over time.
     lbl/.style={font=\scriptsize, fill=white, inner sep=1pt}
 ]
 \node[block] (snapshot) at (0,0) {Centered\\canvas RAM};
-\node[block] (tile) at (2.7,0) {10$\times$10\\tile registers};
+\node[block] (tile) at (2.7,0) {$10\times10$\\tile registers};
 \node[block] (conv) at (5.5,0) {18 conditional\\add lanes};
 \node[block] (pool) at (8.3,0) {Max reduction\\and half-tile max};
 \node[block] (rq) at (11.1,0) {Shared requant,\\bias, ReLU};
@@ -543,7 +546,7 @@ and dense layers use it over time.
 \draw[arr] (bias) -- (rq);
 \draw[arr] (weights.west) -- ++(-0.4,0) |- (mac.west);
 \draw[arr] (act) -- (mac);
-\draw[arr] (mac.south) -- ++(0,-0.55) -| node[lbl, pos=0.25, below]{dense sum} (rq.south);
+\draw[arr] (mac.south) -- ++(0,-0.55) -| node[lbl, pos=0.25, below]{dense sum} ([xshift=5mm]rq.east) -- (rq.east);
 \draw[arr] (rq) -- (act);
 \draw[arr] (rq) -- (result);
 \draw[arr, dashed] (fsm.north) -- ++(0,0.5) -| (tile.south);
@@ -557,9 +560,9 @@ arrows indicate representative control signals.}
 \end{figure}
 
 \paragraph{Tile reuse and parallel convolution}
-Each pooled output covers a 6$\times$6 group of convolution positions within
-one interleaved grid. Those positions use overlapping 5$\times$5 input windows,
-so together they need only a 10$\times$10 patch of pixels. The engine loads
+Each pooled output covers a $6\times6$ group of convolution positions within
+one interleaved grid. Those positions use overlapping $5\times5$ input windows,
+so together they need only a $10\times10$ patch of pixels. The engine loads
 that 100-bit patch into registers once and reuses it for all 20 filters at
 that pool position. This avoids reading the same canvas pixels again for
 each overlapping window and filter.
@@ -581,13 +584,13 @@ values with a registered comparison tree, combines the two half-tile maxima,
 and applies the shared requantization and bias once. This avoids storing all
 36 convolution results or duplicating that arithmetic for every lane.
 
-\paragraph{Extending to 56$\times$56}
+\paragraph{Extending to $56\times56$}
 With dilation two, each convolution samples positions of one row parity and
 one column parity: even/even, even/odd, odd/even, or odd/odd. We treat these
-as four interleaved 28$\times$28 grids and reuse the tile datapath on each.
+as four interleaved $28\times28$ grids and reuse the tile datapath on each.
 For a given filter and pooled output, the engine keeps the maximum of the
 four pass results in activation memory. Together these cover the original
-12$\times$12 pool region, so the result matches the dilated convolution and
+$12\times12$ pool region, so the result matches the dilated convolution and
 pooling without requiring a datapath four times as wide. The trade-off is
 four passes through the convolution work.
 
@@ -629,12 +632,12 @@ Once inference finishes, the classifier finds the score difference from the
 winning digit for each output and converts it to a bar length. It publishes the
 new digit and all ten bars together. These bars show relative scores; they are
 not calibrated probabilities.
-\subsection{VGA Display}
+\subsection{VGA Display}\label{sec:vga}
 
 The display is generated one pixel at a time rather than stored as a full
 screen image. The VGA timing controller counts through 800 pixel clocks per
 line and 525 lines per frame, including blanking and synchronization periods.
-The visible region is 640$\times$480 pixels. At 25.125\,MHz this gives a
+The visible region is $640\times480$ pixels. At 25.125\,MHz this gives a
 refresh rate of approximately 59.8\,Hz. The controller supplies the current
 pixel coordinates, a video-active signal, and horizontal/vertical sync
 to the compositor.
@@ -642,8 +645,8 @@ to the compositor.
 \paragraph{Drawing the interface}
 For each visible pixel, the compositor selects a color from the current
 coordinates, the canvas pixel, the cursor state, and the classifier result.
-Each canvas cell occupies a 7$\times$7 square on the display, producing a
-392$\times$392 drawing area. To find the corresponding cell, the compositor
+Each canvas cell occupies a $7\times7$ square on the display, producing a
+$392\times392$ drawing area. To find the corresponding cell, the compositor
 divides the display coordinates by seven and forms the canvas RAM address.
 For coordinates in this region, the division is implemented exactly using
 shifts and additions: $\lfloor v/7\rfloor = (293v) \mathbin{\mathrm{>>}} 11$.
@@ -659,8 +662,8 @@ The right side shows ten digit labels and score bars, along with a larger
 predicted digit. The winning label and bar are green, and the other filled
 bars are white on gray tracks. The bar lengths are derived from score
 differences, as described in the classifier section. Digit shapes are stored
-in a small bitmap ROM: the labels use 16$\times$16 glyphs, while the large
-digit uses a 32$\times$32 glyph scaled four times in each direction. The same
+in a small bitmap ROM: the labels use $16\times16$ glyphs, while the large
+digit uses a $32\times32$ glyph scaled four times in each direction. The same
 font reader is shared because the labels and large digit occupy different
 screen regions.
 
@@ -675,103 +678,52 @@ full-screen framebuffer.
 \subsection{Timing at 25 MHz}
 
 \paragraph{Single clock domain.}
-The entire FPGA runs from a single $25.125\text{ MHz}$ clock generated by the iCE40 PLL from the board's $12\text{ MHz}$ oscillator (clock period $T_{\text{clk}} \approx 39.8\text{ ns}$). We chose one shared clock rather than running the classifier on the $48\text{ MHz}$ internal oscillator to avoid clock-domain crossings between the canvas, compositor, and inference engine. Because all three subsystems share synchronous block RAMs and handshakes, a single clock eliminates asynchronous FIFOs and metastability on internal buses while matching the $25.175\text{ MHz}$ nominal VGA pixel clock closely enough for monitors to lock at $59.8\text{ Hz}$.
+The entire FPGA runs from a single 25.125\,MHz clock generated by the iCE40 PLL from the board's 12\,MHz oscillator (clock period $T_{\text{clk}} \approx 39.8\,\mathrm{ns}$). We chose one shared clock rather than running the classifier on the 48\,MHz internal oscillator to avoid clock-domain crossings between the canvas, compositor, and inference engine. Because all three subsystems share synchronous block RAMs and handshakes, a single clock eliminates asynchronous FIFOs and metastability on internal buses while matching the 25.175\,MHz nominal VGA pixel clock closely enough for monitors to lock at 59.8\,Hz.
 
 \paragraph{Meeting static timing.}
-The iCE40 UP5K fabric has relatively slow routing delays, and our final design uses 82\% of the logic cells and 80\% of the block RAM. At $48\text{ MHz}$ ($T_{\text{clk}} = 20.8\text{ ns}$), the combinational paths through the 18-lane convolution reduction tree, the dense DSP MAC and requantization stage, and the VGA coordinate divider would violate setup time. Running at $25.125\text{ MHz}$ provides nearly $40\text{ ns}$ per cycle. Combined with registered memory reads, pipeline registers in the inference engine (Section 2.5), and registered RGB/sync outputs in the compositor (Section 2.7), the design meets timing at approximately $30\text{ MHz}$---leaving comfortable slack above the operating frequency.
+The iCE40 UP5K fabric has relatively slow routing delays, and our final design uses 82\% of the logic cells and 80\% of the block RAM. At 48\,MHz ($T_{\text{clk}} = 20.8\,\mathrm{ns}$), the combinational paths through the 18-lane convolution reduction tree, the dense DSP MAC and requantization stage, and the VGA coordinate divider would violate setup time. Running at 25.125\,MHz provides nearly 40\,ns per cycle. Combined with registered memory reads, pipeline registers in the inference engine (Section~\ref{sec:engine}), and registered RGB/sync outputs in the compositor (Section~\ref{sec:vga}), the design meets timing at approximately 30\,MHz---leaving comfortable slack above the operating frequency.
 
 \begin{figure}[h]
 \centering
 \begin{tikzpicture}[font=\small]
   % Full VGA frame bar
-  \node[anchor=west] at (0, 1.05) {1 VGA Frame ($16.72\text{ ms}$, 420,000 cycles @ $25.125\text{ MHz}$)};
+  \node[anchor=west] at (0, 1.05) {1 VGA Frame (16.72\,ms, 420,000 cycles @ 25.125\,MHz)};
   \draw[fill=gray!15, draw=black] (0, 0.2) rectangle (12.6, 0.8);
   % Canvas copy + CNN inference
   \draw[fill=gray!40, draw=black] (0, 0.2) rectangle (0.12, 0.8);
   \draw[fill=orange!15, draw=black] (0.12, 0.2) rectangle (2.94, 0.8);
-  \node at (1.53, 0.5) {\footnotesize CNN ($3.74\text{ ms}$)};
-  \node[text=black!75] at (7.8, 0.5) {\footnotesize Remaining frame budget ($12.85\text{ ms}$)};
+  \node at (1.53, 0.5) {\footnotesize CNN (3.74\,ms)};
+  \node[text=black!75] at (7.8, 0.5) {\footnotesize Remaining frame budget (12.85\,ms)};
   % Copy callout
   \draw (0.06, 0.2) -- (0.06, -0.25) -- (0.45, -0.25);
-  \node[anchor=west] at (0.5, -0.25) {\footnotesize Canvas copy: $0.125\text{ ms}$ (3,136 cycles) \;|\; $4\times4$ brush sweep: $0.64\ \mu\text{s}$ (16 cycles)};
+  \node[anchor=west] at (0.5, -0.25) {\footnotesize Canvas copy: 0.125\,ms (3,136 cycles) \;|\; $4\times4$ brush sweep: 0.64\,$\mu$s (16 cycles)};
 \end{tikzpicture}
-\caption{Real-time execution budgets at $25.125\text{ MHz}$. Canvas copy and CNN inference complete in $3.87\text{ ms}$ combined---less than a quarter of a single $16.72\text{ ms}$ VGA frame.}
+\caption{Real-time execution budgets at 25.125\,MHz. Canvas copy and CNN inference complete in 3.87\,ms combined---less than a quarter of a single 16.72\,ms VGA frame.}
 \label{fig:timing-budget}
 \end{figure}
 
 \paragraph{Subsystem timing budget.}
-Table~\ref{tab:timing-budget} summarizes the cycle counts and real-time durations across the design. Even at $25.125\text{ MHz}$, the hardware outpaces human interaction and display refresh by a wide margin: a $4\times4$ brush sweep finishes in $0.64\ \mu\text{s}$, a full canvas copy or clear takes $0.125\text{ ms}$, and a complete CNN inference takes $3.74\text{ ms}$. Because inference finishes well within one $16.72\text{ ms}$ VGA frame, predictions and score bars update seamlessly as the user draws.
+Table~\ref{tab:timing-budget} summarizes the cycle counts and real-time durations across the design. Even at 25.125\,MHz, the hardware outpaces human interaction and display refresh by a wide margin: a $4\times4$ brush sweep finishes in 0.64\,$\mu$s, a full canvas copy or clear takes 0.125\,ms, and a complete CNN inference takes 3.74\,ms. Because inference finishes well within one 16.72\,ms VGA frame, predictions and score bars update seamlessly as the user draws.
 
 \begin{table}[h]
 \centering
 \begin{tabular}{@{}lll@{}}
 \toprule
-\textbf{Operation} & \textbf{Clock Cycles} & \textbf{Duration ($25.125\text{ MHz}$)} \\
+\textbf{Operation} & \textbf{Clock Cycles} & \textbf{Duration (25.125\,MHz)} \\
 \midrule
-$4\times4$ brush sweep (\texttt{canvas.sv}) & 16 & $0.64\ \mu\text{s}$ \\
-ADC sample period (\texttt{sd\_adc}) & 100 & $4.0\ \mu\text{s}$ \\
-Canvas clear or centered copy ($56\times56$) & 3,136 & $0.125\text{ ms}$ \\
-ADC reading (512 samples) & 51,200 & $2.05\text{ ms}$ \\
-CNN inference (\texttt{engine.sv}) & 93,880 & $3.74\text{ ms}$ \\
-Pen switch debounce ($2^{18}$ cycles) & 262,144 & $10.5\text{ ms}$ \\
-VGA full frame ($800\times525$) & 420,000 & $16.72\text{ ms}$ \\
-Joystick center calibration at reset & $\approx 1{,}638{,}400$ & $\approx 65\text{ ms}$ \\
+$4\times4$ brush sweep (\texttt{canvas.sv}) & 16 & 0.64\,$\mu$s \\
+ADC sample period (\texttt{sd\_adc}) & 100 & 4.0\,$\mu$s \\
+Canvas clear or centered copy ($56\times56$) & 3,136 & 0.125\,ms \\
+ADC reading (512 samples) & 51,200 & 2.04\,ms \\
+CNN inference (\texttt{engine.sv}) & 93,880 & 3.74\,ms \\
+Pen switch debounce ($2^{18}$ cycles) & 262,144 & 10.4\,ms \\
+VGA full frame ($800\times525$) & 420,000 & 16.72\,ms \\
+Joystick center calibration at reset & $\approx 1{,}638{,}400$ & $\approx 65\,\mathrm{ms}$ \\
 \bottomrule
 \end{tabular}
-\caption{Cycle counts and real-time durations at $25.125\text{ MHz}$.}
+\caption{Cycle counts and real-time durations at 25.125\,MHz.}
 \label{tab:timing-budget}
 \end{table}
-
-
-\paragraph{Single clock domain.}
-The entire FPGA runs from a single $25.125\text{ MHz}$ clock generated by the iCE40 PLL from the board's $12\text{ MHz}$ oscillator (clock period $T_{\text{clk}} \approx 39.8\text{ ns}$). We chose one shared clock rather than running the classifier on the $48\text{ MHz}$ internal oscillator to avoid clock-domain crossings between the canvas, compositor, and inference engine. Because all three subsystems share synchronous block RAMs and handshakes, a single clock eliminates asynchronous FIFOs and metastability on internal buses while matching the $25.175\text{ MHz}$ nominal VGA pixel clock closely enough for monitors to lock at $59.8\text{ Hz}$.
-
-\paragraph{Meeting static timing.}
-The iCE40 UP5K fabric has relatively slow routing delays, and our final design uses 82\% of the logic cells and 80\% of the block RAM. At $48\text{ MHz}$ ($T_{\text{clk}} = 20.8\text{ ns}$), the combinational paths through the 18-lane convolution reduction tree, the dense DSP MAC and requantization stage, and the VGA coordinate divider would violate setup time. Running at $25.125\text{ MHz}$ provides nearly $40\text{ ns}$ per cycle. Combined with registered memory reads, pipeline registers in the inference engine (Section 2.5), and registered RGB/sync outputs in the compositor (Section 2.7), the design meets timing at approximately $30\text{ MHz}$---leaving comfortable slack above the operating frequency.
-
-\begin{figure}[h]
-\centering
-\begin{tikzpicture}[font=\small]
-  % Full VGA frame bar
-  \node[anchor=west] at (0, 1.05) {1 VGA Frame ($16.72\text{ ms}$, 420,000 cycles @ $25.125\text{ MHz}$)};
-  \draw[fill=gray!15, draw=black] (0, 0.2) rectangle (12.6, 0.8);
-  % Canvas copy + CNN inference
-  \draw[fill=gray!40, draw=black] (0, 0.2) rectangle (0.12, 0.8);
-  \draw[fill=orange!15, draw=black] (0.12, 0.2) rectangle (2.94, 0.8);
-  \node at (1.53, 0.5) {\footnotesize CNN ($3.74\text{ ms}$)};
-  \node[text=black!75] at (7.8, 0.5) {\footnotesize Remaining frame budget ($12.85\text{ ms}$)};
-  % Copy callout
-  \draw (0.06, 0.2) -- (0.06, -0.25) -- (0.45, -0.25);
-  \node[anchor=west] at (0.5, -0.25) {\footnotesize Canvas copy: $0.125\text{ ms}$ (3,136 cycles) \;|\; $4\times4$ brush sweep: $0.64\ \mu\text{s}$ (16 cycles)};
-\end{tikzpicture}
-\caption{Real-time execution budgets at $25.125\text{ MHz}$. Canvas copy and CNN inference complete in $3.87\text{ ms}$ combined---less than a quarter of a single $16.72\text{ ms}$ VGA frame.}
-\label{fig:timing-budget}
-\end{figure}
-
-\paragraph{Subsystem timing budget.}
-Table~\ref{tab:timing-budget} summarizes the cycle counts and real-time durations across the design. Even at $25.125\text{ MHz}$, the hardware outpaces human interaction and display refresh by a wide margin: a $4\times4$ brush sweep finishes in $0.64\ \mu\text{s}$, a full canvas copy or clear takes $0.125\text{ ms}$, and a complete CNN inference takes $3.74\text{ ms}$. Because inference finishes well within one $16.72\text{ ms}$ VGA frame, predictions and score bars update seamlessly as the user draws.
-
-\begin{table}[h]
-\centering
-\begin{tabular}{@{}lll@{}}
-\toprule
-\textbf{Operation} & \textbf{Clock Cycles} & \textbf{Duration ($25.125\text{ MHz}$)} \\
-\midrule
-$4\times4$ brush sweep (\texttt{canvas.sv}) & 16 & $0.64\ \mu\text{s}$ \\
-ADC sample period (\texttt{sd\_adc}) & 100 & $4.0\ \mu\text{s}$ \\
-Canvas clear or centered copy ($56\times56$) & 3,136 & $0.125\text{ ms}$ \\
-ADC reading (512 samples) & 51,200 & $2.05\text{ ms}$ \\
-CNN inference (\texttt{engine.sv}) & 93,880 & $3.74\text{ ms}$ \\
-Pen switch debounce ($2^{18}$ cycles) & 262,144 & $10.5\text{ ms}$ \\
-VGA full frame ($800\times525$) & 420,000 & $16.72\text{ ms}$ \\
-Joystick center calibration at reset & $\approx 1{,}638{,}400$ & $\approx 65\text{ ms}$ \\
-\bottomrule
-\end{tabular}
-\caption{Cycle counts and real-time durations at $25.125\text{ MHz}$.}
-\label{tab:timing-budget}
-\end{table}
-
-
 
 \section{Results}
 \subsection{Demonstration}
@@ -779,6 +731,11 @@ Joystick center calibration at reset & $\approx 1{,}638{,}400$ & $\approx 65\tex
 During the showcase, our complete system ran on the FPGA with the joystick
 and VGA display. We observed that drawing and digit recognition worked
 nearly flawlessly.
+
+\todo{Add a photo or screenshot of the working system (required for Results):
+the VGA display with a drawn digit, the score bars, and the prediction. A second photo
+of the breadboard and joystick would also help. Add a caption and refer to it in the text.}
+
 \subsection{Metrics}
 
 In simulation, the inference engine takes 93,880 clock cycles per drawing, or
@@ -793,11 +750,11 @@ not measured accuracy on actual joystick drawings.
 Although the complete system ran reliably during testing and the final showcase, several hardware, interface, and modeling limitations remain:
 
 \begin{itemize}
-    \item \textbf{Canvas tearing during live copy:} Because the user can keep painting while the classifier copies the $56\times56$ canvas into its centered buffer (Section 2.6), a single copy can briefly contain a mix of old and new pixels. The dirty flag ensures a fresh inference runs immediately afterward, so the final prediction always settles once drawing pauses.
+    \item \textbf{Canvas tearing during live copy:} Because the user can keep painting while the classifier copies the $56\times56$ canvas into its centered buffer (Section~\ref{sec:classifier-control}), a single copy can briefly contain a mix of old and new pixels. The dirty flag ensures a fresh inference runs immediately afterward, so the final prediction always settles once drawing pauses.
     \item \textbf{No local erase or adjustable brush size:} The joystick interface only supports toggling the pen up or down and clearing the entire canvas with the reset button. A stray stroke cannot be erased locally, and \texttt{BRUSH\_SIZE} is fixed at build time ($4\times4$ cells).
-    \item \textbf{Joystick calibration sensitivity:} After reset or clear, the ADC averages 16 readings over $65\text{ ms}$ to measure the resting center voltage (Section 2.2). If the user is touching or tilting the stick during that window, the calibrated center is offset and the cursor will drift until reset again.
-    \item \textbf{VGA pixel-clock offset:} The PLL generates $25.125\text{ MHz}$ rather than the exact $25.175\text{ MHz}$ VGA standard (a $0.2\%$ difference, giving $59.8\text{ Hz}$ refresh). Standard monitors lock cleanly, though stricter display hardware may show slight horizontal shift.
-    \item \textbf{Unmeasured real-drawing accuracy and domain shift:} Our reported $98.83\%$ and $97.73\%$ accuracy figures come from software evaluation on MNIST and simulated joystick strokes rather than a systematic benchmark of live user drawings. Very small, heavily slanted, or unusually proportioned digits can still be misclassified, and the displayed score bars reflect relative logit differences rather than calibrated probabilities.
+    \item \textbf{Joystick calibration sensitivity:} After reset or clear, the ADC averages 16 readings over 65\,ms to measure the resting center voltage (Section~\ref{sec:input}). If the user is touching or tilting the stick during that window, the calibrated center is offset and the cursor will drift until reset again.
+    \item \textbf{VGA pixel-clock offset:} The PLL generates 25.125\,MHz rather than the exact 25.175\,MHz VGA standard (a 0.2\% difference, giving 59.8\,Hz refresh). Standard monitors lock cleanly, though stricter display hardware may show slight horizontal shift.
+    \item \textbf{Unmeasured real-drawing accuracy and domain shift:} Our reported 98.83\% and 97.73\% accuracy figures come from software evaluation on MNIST and simulated joystick strokes rather than a systematic benchmark of live user drawings. Very small, heavily slanted, or unusually proportioned digits can still be misclassified, and the displayed score bars reflect relative logit differences rather than calibrated probabilities.
     \item \textbf{High FPGA resource utilization:} At 82\% logic cells and 80\% block RAM, the UPduino has limited headroom for adding larger network layers or extra peripherals without further area optimization.
 \end{itemize}
 
@@ -810,8 +767,8 @@ possible to correct part of a digit without clearing the entire canvas.
 
 The mouse interface needed to connect a 5\,V device to the FPGA's 3.3\,V
 I/O. During development, the voltage level shifter used for this connection
-did not work as expected. We therefore switched to the joystick for the 
-final showcase. The joystick provided a working way to draw, 
+did not work as expected, and the mouse itself turned out to have a short. We therefore
+switched to the joystick for the final showcase. The joystick provided a working way to draw, 
 but the demonstrated interface has a fixed brush size and clears the 
 whole canvas when the reset button is pressed.
 
@@ -828,11 +785,11 @@ renderer.
 \subsection{What Went Well}
 
 	The canvas memory worked as intended. The paint on the canvas was correctly
-	translated to the 56x56 grid, which was able to be sent to the neural network.
+	translated to the $56\times56$ grid, which was able to be sent to the neural network.
 	The network ended up working well. It was able to correctly identify numbers
 	from the canvas memory. The display was also pleasant to look at. The large
-	numbers were created using vectors to save on memory and the score bars used
-	different colors to show how close the network believed the canvas to be to
+	numbers were scaled up from small bitmaps to save on memory and the score bars used
+	different lengths to show how close the network believed the canvas to be to
 	each digit. The different cursor colors also made it intuitive to the user 
 	when they are or aren’t drawing. Additionally, the whole system worked very 
 	fast, allowing for smooth drawing, real-time predictions, and a 60\,Hz refresh 
@@ -850,7 +807,7 @@ inconsistent in our design because we had implemented the button in a way that
 would cause the wire going to the fpga to have floating values. This led to the 
 button not working properly if it was used too frequently. Additionally, some 
 issues encountered during testing were caused by wires being incorrectly placed, 
-such as the 12MHz oscillator not being connected to the correct pin, which meant 
+such as the 12\,MHz oscillator not being connected to the correct pin, which meant 
 that the system did not have a functioning clock.
   
 Some of the circuitry design was impeded by limited access to components. The 
@@ -860,11 +817,11 @@ patterns until new boards were soldered.
 
 The PS/2 mouse data protocol uses a data and clock line to report the mouse's button
 status, change in x and change in y to the FPGA. It uses 3 frames of 11 bits each to
-communicate button status, dx and dy. We built a 3.3 V to 5 V bidirectional level shifter
-using BS170 MOSFETs and 6.8 kohm pull-up resistors. It was needed to translate the FPGA's 
-3.3 V I/O to the mouse's 5 V data and clock lines. The mouse generates the clock, and the
+communicate button status, dx and dy. We built a 3.3\,V to 5\,V bidirectional level shifter
+using BS170 MOSFETs and 6.8\,k$\Omega$ pull-up resistors. It was needed to translate the FPGA's 
+3.3\,V I/O to the mouse's 5\,V data and clock lines. The mouse generates the clock, and the
 FPGA uses it to sample the data line. Initially, the driver omitted the start bit from the
-command frame and then waited for a 0xFA byte after the ACK bit, so the mouse saw a shifted
+command frame and then waited for a \texttt{0xFA} byte after the ACK bit, so the mouse saw a shifted
 command and never reached streaming. We fixed the transmitter to send the full 11-bit frame
 and sample the ACK on the 12th clock.
 
@@ -873,14 +830,14 @@ and a 2-sample filter to debounce it. The receiver then sampled the data line so
 parsed correctly. For debugging we used the on board fpga LEDs, which showed which state the
 driver was stuck in; extra debug flags split the failures into no clocks, clocks with no ACK
 and a reset with no BAT/ID bytes. This narrowed the search, though the scope finally gave the
-decisive clue: DATA went low for 20 ms every 120 ms and CLK stayed high. The mouse was not
+decisive clue: DATA went low for 20\,ms every 120\,ms and CLK stayed high. The mouse was not
 clocking at all.
 
 The remaining cause was in the power wiring and the level shifter itself, not in the driver code.
 After we fixed the level-shifter wiring, the LED went green and the mouse streamed data. 
-The 5 V node still sagged to 3.7 V, though, and the wire feeding it was already heating up. That
+The 5\,V node still sagged to 3.7\,V, though, and the wire feeding it was already heating up. That
 led us back to the mouse's own load. Finally, we found that the mouse itself was drawing too much
-current due to a short, about 5 ohms between its 5 V and GND pins. So we had to eventually 
+current due to a short, about 5\,$\Omega$ between its 5\,V and GND pins. So we had to eventually 
 scratch the mouse off of the plan and use a joystick instead.
 
 \subsection{What We Learned}
@@ -888,18 +845,38 @@ scratch the mouse off of the plan and use a joystick instead.
 One major thing we learned was balancing memory use and speed. Storing things in memory 
 allows the fpga to grab a value incredibly quickly. However, most of the ram had to be 
 taken up by the neural network, so we had to pick and choose what we wanted to save to 
-memory. An example of this is the canvas. On the display, the canvas takes up 392x392 
+memory. An example of this is the canvas. On the display, the canvas takes up $392\times392$ 
 pixels. If we were to save the entire canvas to memory, it would take up about 154\,kb. 
-Since we are saving 2 canvases, that would take up about 308kb. Choosing to instead save 
-the canvas as a 56x56 grid of cells decreases the size of one canvas from 153.7\,kb to 
+Since we are saving 2 canvases, that would take up about 308\,kb. Choosing to instead save 
+the canvas as a $56\times56$ grid of cells decreases the size of one canvas from 153.7\,kb to 
 about 3.1\,kb, a 49 times decrease. Another example is the numbers displayed by the network. 
-It would be easy to save grids of bits for each possible digit and then call upon an 
+It would be easy to save full-size grids of bits for each possible digit and then call upon an 
 address in a specific grid to output the pixel, but that would also take up quite a bit of 
-ram. It instead makes sense to use math in order to plot out specific lines and output a 
-pixel value depending on the position of the column & row and whatever number the network 
-thinks the canvas is displaying.
+ram. It instead makes sense to save small grids and scale them up when drawing the large digit.
 \section{Work Division}
 
-
+\begin{table}[h]
+\centering
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}Xl}
+\toprule
+Component & Contributors \\
+\midrule
+Top level, clock and reset (\texttt{top.sv}, \texttt{types.svh}) & \fillin{name(s)} \\
+Joystick input and ADC (\texttt{joystick.sv}) & \fillin{name(s)} \\
+Canvas (\texttt{canvas.sv}) & \fillin{name(s)} \\
+Classifier control (\texttt{classifier.sv}) & \fillin{name(s)} \\
+Inference engine (\texttt{engine.sv}, \texttt{mac.sv}, \texttt{requant.sv}, \texttt{rom.sv}) & \fillin{name(s)} \\
+VGA timing (\texttt{vga\_controller.sv}) & \fillin{name(s)} \\
+Compositor and display assets (\texttt{vga\_compositor.sv}, \texttt{digit\_font.sv}, \texttt{vga\_assets2.sv}, \texttt{prereq.sv}) & \fillin{name(s)} \\
+Network training and weight export (Python) & \fillin{name(s)} \\
+Joystick, comparator and reset circuit & \fillin{name(s)} \\
+VGA wiring & \fillin{name(s)} \\
+PS/2 mouse driver and level shifter (not in final design) & \fillin{name(s)} \\
+Report & All \\
+\bottomrule
+\end{tabularx}
+\caption{Work division}
+\label{tab:work}
+\end{table}
 
 \end{document}

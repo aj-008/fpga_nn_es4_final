@@ -21,6 +21,7 @@
 \@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Source files}}{4}{table.2}\protected@file@percent }
 \newlabel{tab:files}{{2}{4}{Source files}{table.2}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Input: Joystick and ADC}{4}{subsection.2.2}\protected@file@percent }
+\newlabel{sec:input}{{2.2}{4}{Input: Joystick and ADC}{subsection.2.2}{}}
 \@writefile{toc}{\contentsline {paragraph}{How the converter works}{4}{section*.5}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Calibration}{4}{section*.6}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Reading to cursor motion}{4}{section*.7}\protected@file@percent }
@@ -39,26 +40,37 @@
 \@writefile{toc}{\contentsline {paragraph}{Fully connected layers}{7}{section*.14}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Training and export}{8}{section*.15}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {2.5}Inference Engine}{8}{subsection.2.5}\protected@file@percent }
+\newlabel{sec:engine}{{2.5}{8}{Inference Engine}{subsection.2.5}{}}
 \@writefile{lof}{\contentsline {figure}{\numberline {4}{\ignorespaces Inference datapath. The controller sequences the convolution and dense layers; the shared requantization stage is used by both. Convolution results are combined across four interleaved passes in activation RAM. Dashed arrows indicate representative control signals.}}{8}{figure.4}\protected@file@percent }
 \newlabel{fig:engine}{{4}{8}{Inference datapath. The controller sequences the convolution and dense layers; the shared requantization stage is used by both. Convolution results are combined across four interleaved passes in activation RAM. Dashed arrows indicate representative control signals}{figure.4}{}}
 \@writefile{toc}{\contentsline {paragraph}{Tile reuse and parallel convolution}{8}{section*.16}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Pooling before the bias}{9}{section*.17}\protected@file@percent }
-\@writefile{toc}{\contentsline {paragraph}{Extending to 56$\times $56}{9}{section*.18}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Extending to $56\times 56$}{9}{section*.18}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Dense layers and timing}{9}{section*.19}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {2.6}Classifier Control}{9}{subsection.2.6}\protected@file@percent }
 \newlabel{sec:classifier-control}{{2.6}{9}{Classifier Control}{subsection.2.6}{}}
 \@writefile{toc}{\contentsline {subsection}{\numberline {2.7}VGA Display}{9}{subsection.2.7}\protected@file@percent }
+\newlabel{sec:vga}{{2.7}{9}{VGA Display}{subsection.2.7}{}}
 \@writefile{toc}{\contentsline {paragraph}{Drawing the interface}{10}{section*.20}\protected@file@percent }
 \@writefile{toc}{\contentsline {paragraph}{Aligning the pipeline}{10}{section*.21}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {2.8}Timing at 25 MHz}{10}{subsection.2.8}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {3}Results}{10}{section.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Demonstration}{10}{subsection.3.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Metrics}{10}{subsection.3.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Single clock domain.}{10}{section*.22}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Meeting static timing.}{10}{section*.23}\protected@file@percent }
+\@writefile{toc}{\contentsline {paragraph}{Subsystem timing budget.}{10}{section*.24}\protected@file@percent }
+\@writefile{lof}{\contentsline {figure}{\numberline {5}{\ignorespaces Real-time execution budgets at 25.125\,MHz. Canvas copy and CNN inference complete in 3.87\,ms combined---less than a quarter of a single 16.72\,ms VGA frame.}}{11}{figure.5}\protected@file@percent }
+\newlabel{fig:timing-budget}{{5}{11}{Real-time execution budgets at 25.125\,MHz. Canvas copy and CNN inference complete in 3.87\,ms combined---less than a quarter of a single 16.72\,ms VGA frame}{figure.5}{}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Cycle counts and real-time durations at 25.125\,MHz.}}{11}{table.4}\protected@file@percent }
+\newlabel{tab:timing-budget}{{4}{11}{Cycle counts and real-time durations at 25.125\,MHz}{table.4}{}}
+\@writefile{toc}{\contentsline {section}{\numberline {3}Results}{11}{section.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Demonstration}{11}{subsection.3.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Metrics}{11}{subsection.3.2}\protected@file@percent }
 \@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Known Bugs and Limitations}{11}{subsection.3.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Future Improvements}{11}{subsection.3.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {4}Reflection}{11}{section.4}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}What Went Well}{11}{subsection.4.1}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}What Didn't}{11}{subsection.4.2}\protected@file@percent }
-\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}What We Learned}{11}{subsection.4.3}\protected@file@percent }
-\@writefile{toc}{\contentsline {section}{\numberline {5}Work Division}{11}{section.5}\protected@file@percent }
-\gdef \@abspage@last{11}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.4}Future Improvements}{12}{subsection.3.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {4}Reflection}{13}{section.4}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}What Went Well}{13}{subsection.4.1}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}What Didn't}{13}{subsection.4.2}\protected@file@percent }
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}What We Learned}{14}{subsection.4.3}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {5}Work Division}{14}{section.5}\protected@file@percent }
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Work division}}{14}{table.5}\protected@file@percent }
+\newlabel{tab:work}{{5}{14}{Work division}{table.5}{}}
+\gdef \@abspage@last{14}
