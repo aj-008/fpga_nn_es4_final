@@ -1,5 +1,5 @@
 # Fdb version 4
-["pdflatex"] 1798054277.86748 "report.tex" "report.pdf" "report" 1798054278.92119 0
+["pdflatex"] 1798054804.69938 "report.tex" "report.pdf" "report" 1798054805.52017 0
   "/usr/share/texmf-dist/fonts/enc/dvips/lm/lm-ec.enc" 1775415801 2375 baa924870cfb487815765f9094cf3728 ""
   "/usr/share/texmf-dist/fonts/enc/dvips/lm/lm-mathex.enc" 1775415801 3486 c7eadf5dcc57b3b2d11736679f6636ba ""
   "/usr/share/texmf-dist/fonts/enc/dvips/lm/lm-mathit.enc" 1775415801 2405 5dcf2c1b967ee25cc46c58cd52244aed ""
@@ -217,9 +217,10 @@
   "/usr/share/texmf-dist/web2c/texmf.cnf" 1775415801 43569 fd570f2fa160877d211e859f687312ba ""
   "/var/lib/texmf/fonts/map/pdftex/updmap/pdftex.map" 1793851360 5385779 47c0c393a77fd4a098bacfd57d66b88a ""
   "/var/lib/texmf/web2c/pdftex/pdflatex.fmt" 1793851288 2328187 0fa8654c8947f895769dcbf8ab7b297f ""
-  "report.aux" 1798054278.83287 9816 d0686fcf507ba6bb6c82b2963bc06b72 "pdflatex"
-  "report.out" 1798054278.83387 2943 6178ad23274180b3cf95ec9427b8c8f3 "pdflatex"
-  "report.tex" 1798054274.72545 49047 131fb9dc0a4115c0ed9bbd56ecfb2aea ""
+  "bb.jpeg" 1798054729.76364 1936125 0458db7d1758eea3dab18f5561aeac29 ""
+  "report.aux" 1798054805.46478 10012 d9e82071ced1a5cf463972ea127ffa3b "pdflatex"
+  "report.out" 1798054805.46578 2943 6178ad23274180b3cf95ec9427b8c8f3 "pdflatex"
+  "report.tex" 1798054793.23258 48880 45915c8c701f4c4508638dc89e683d8f ""
   (generated)
   "report.aux"
   "report.log"
