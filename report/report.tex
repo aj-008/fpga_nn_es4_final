@@ -825,9 +825,11 @@ for the first time, the display was shifted a few hundred pixels to the left
 because the hsync and vsync outputs were both 0 at incorrect timings. 
 
 There were some issues caused by incorrect circuitry. The reset button was very 
-inconsistent in our design because we had implemented the button in a way that 
-would cause the wire going to the fpga to have floating values. This led to the 
-button not working properly if it was used too frequently. Additionally, some 
+inconsistent in our design. We believe that the pins may not have been reaching the 
+breadboard, stopping a proper signl from being sent to the GPIO pin. Another reason 
+could have been that we did not include a pull-down resistor in our design. This could
+have very easily led to floating values. During the demo we saw the 
+button not working properly if it was used too frequently, or pressed only for a brief time. Additionally, some 
 issues encountered during testing were caused by wires being incorrectly placed, 
 such as the 12\,MHz oscillator not being connected to the correct pin, which meant 
 that the system did not have a functioning clock.
