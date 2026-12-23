@@ -118,7 +118,7 @@ prediction is shown alongside the drawing.}
 \subsection{System Architecture}
 
 Figure~\ref{fig:architecture} shows the top-level modules and how they connect.
-\texttt{top.sv} contains almost no logic of its own. It generates the clock and
+\texttt{top.sv} generates the clock and
 reset, instantiates five modules, and wires them together using three shared
 \texttt{struct} types. Keeping the top thin meant each of us could
 build and test a module on our own against a fixed interface.
@@ -730,13 +730,23 @@ Joystick center calibration at reset & $\approx 1{,}638{,}400$ & $\approx 65\,\m
 
 During the showcase, our complete system ran on the FPGA with the joystick
 and VGA display. We observed that drawing and digit recognition worked
-nearly flawlessly.
+nearly flawlessly. Figure~\ref{fig:screen} shows an earlier version of the display
+during development, and Figure~\ref{fig:breadboard} shows the completed circuit.
 
-\begin{figure}[h]
+\begin{figure}[ht]
     \centering
-    \includegraphics[width=0.8\textwidth]{bb.jpeg}
-    \caption{Breadboard wiring of completed circuit including VGA adapter, ADC, and reset button.}
-    \label{fig:your-label}
+    \begin{minipage}[t]{0.34\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{screen.png}
+        \caption{Earlier version of the VGA display, during development.}
+        \label{fig:screen}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.61\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{bb.jpeg}
+        \caption{Breadboard wiring of completed circuit including VGA adapter, ADC, and reset button.}
+        \label{fig:breadboard}
+    \end{minipage}
 \end{figure}
 
 \subsection{Metrics}
@@ -769,11 +779,20 @@ wheel to change the brush size while drawing. These controls would make it
 possible to correct part of a digit without clearing the entire canvas.
 
 The mouse interface needed to connect a 5\,V device to the FPGA's 3.3\,V
-I/O. During development, the voltage level shifter used for this connection
+I/O. During development, the voltage level shifter used for this connection (Figure~\ref{fig:level-shifter})
 did not work as expected, and the mouse itself turned out to have a short. We therefore
 switched to the joystick for the final showcase. The joystick provided a working way to draw, 
 but the demonstrated interface has a fixed brush size and clears the 
 whole canvas when the reset button is pressed.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.5\textwidth]{level_shifter.jpeg}
+    \caption{Level shifter implemented for the PS/2 mouse}
+    \label{fig:level-shifter}
+\end{figure}
+
+
 
 A future version could revisit the PS/2 interface, starting by checking the
 level shifting and communication with a working mouse. The existing mouse
@@ -820,7 +839,7 @@ patterns until new boards were soldered.
 
 The PS/2 mouse data protocol uses a data and clock line to report the mouse's button
 status, change in x and change in y to the FPGA. It uses 3 frames of 11 bits each to
-communicate button status, dx and dy. We built a 3.3\,V to 5\,V bidirectional level shifter
+communicate button status, dx and dy. We built a 3.3\,V to 5\,V bidirectional level shifter (Figure~\ref{fig:level-shifter})
 using BS170 MOSFETs and 6.8\,k$\Omega$ pull-up resistors. It was needed to translate the FPGA's 
 3.3\,V I/O to the mouse's 5\,V data and clock lines. The mouse generates the clock, and the
 FPGA uses it to sample the data line. Initially, the driver omitted the start bit from the
@@ -866,14 +885,14 @@ Component & Contributors \\
 \midrule
 Top level, clock and reset (\texttt{top.sv}, \texttt{types.svh}) & Rhys, AJ \\
 Joystick input and ADC (\texttt{joystick.sv}) & AJ, Charles \\
-Canvas (\texttt{canvas.sv}) & \fillin{name(s)} \\
-Classifier control (\texttt{classifier.sv}) & \fillin{name(s)} \\
+Canvas (\texttt{canvas.sv}) & Onyx, Rhys \\
+Classifier control (\texttt{classifier.sv}) & Rhys \\
 Inference engine (\texttt{engine.sv}, \texttt{mac.sv}, \texttt{requant.sv}, \texttt{rom.sv}) & Rhys, AJ \\
 VGA timing (\texttt{vga\_controller.sv}) & Onyx \\
-Compositor and display assets (\texttt{vga\_compositor.sv}, \texttt{digit\_font.sv}, \texttt{vga\_assets2.sv}, \texttt{prereq.sv}) & \fillin{name(s)} \\
-Network training and weight export (Python) & \fillin{name(s)} \\
+Compositor and display assets (\texttt{vga\_compositor.sv}, \texttt{digit\_font.sv}, \texttt{vga\_assets2.sv}, \texttt{prereq.sv}) & Onyx, AJ, Rhys \\
+Network training and weight export (Python) & Rhys, Peter \\
 Joystick, comparator and reset circuit & AJ, Charles \\
-VGA wiring & \fillin{name(s)} \\
+VGA wiring & Onyx \\
 PS/2 mouse driver and level shifter (not in final design) & Peter \\
 Report & All \\
 \bottomrule
