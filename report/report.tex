@@ -777,17 +777,59 @@ renderer.
 \section{Reflection}
 \subsection{What Went Well}
 
-	The canvas memory worked as intended. The paint on the canvas was correctly translated to the 56x56 grid, which was able to be sent to the neural network. The network ended up working well. It was able to correctly identify numbers from the canvas memory. The display was also pleasant to look at. The large numbers were created using vectors to save on memory and the score bars used different colors to show how close the network believed the canvas to be to each digit. The different cursor colors also made it intuitive to the user when they are or aren’t drawing. Additionally, the whole system worked very fast, allowing for smooth drawing, real-time predictions, and a 60\,Hz refresh rate.
+	The canvas memory worked as intended. The paint on the canvas was correctly
+	translated to the 56x56 grid, which was able to be sent to the neural network.
+	The network ended up working well. It was able to correctly identify numbers
+	from the canvas memory. The display was also pleasant to look at. The large
+	numbers were created using vectors to save on memory and the score bars used
+	different colors to show how close the network believed the canvas to be to
+	each digit. The different cursor colors also made it intuitive to the user 
+	when they are or aren’t drawing. Additionally, the whole system worked very 
+	fast, allowing for smooth drawing, real-time predictions, and a 60\,Hz refresh 
+	rate.
 \subsection{What Didn't}
 
-Much of the code that we designed did not work well on the first test. A great deal of time was spent trying to optimize the neural network code so that it would be fast enough to give real-time predictions. Additionally, when testing the vga for the first time, the display was shifted a few hundred pixels to the left because the hsync and vsync outputs were both 0 at incorrect timings. 
+Much of the code that we designed did not work well on the first test. A great 
+deal of time was spent trying to optimize the neural network code so that it would 
+be fast enough to give real-time predictions. Additionally, when testing the vga 
+for the first time, the display was shifted a few hundred pixels to the left 
+because the hsync and vsync outputs were both 0 at incorrect timings. 
 
-	There were some issues caused by incorrect circuitry. The reset button was very inconsistent in our design because we had implemented the button in a way that would cause the wire going to the fpga to have floating values. This led to the button not working properly if it was used too frequently. Additionally, some issues encountered during testing were caused by wires being incorrectly placed, such as the 12MHz oscillator not being connected to the correct pin, which meant that the system did not have a functioning clock.
+	There were some issues caused by incorrect circuitry. The reset button was very 
+	inconsistent in our design because we had implemented the button in a way that 
+	would cause the wire going to the fpga to have floating values. This led to the 
+	button not working properly if it was used too frequently. Additionally, some 
+	issues encountered during testing were caused by wires being incorrectly placed, 
+	such as the 12MHz oscillator not being connected to the correct pin, which meant 
+	that the system did not have a functioning clock.
   
-	Some of the circuitry design was impeded by limited access to components. The vga modules were tested relatively late into the project due to limited access to the mini vga boards. This meant that we didn’t have a great visualization of the patterns until new boards were soldered. Additionally, a mouse was going to be used in order to make the cursor movements feel smoother and more intuitive. A simple test was made to track the cursor position from the mouse module and display the cursor position on the pattern display module. However, mouse movements did not translate to a moving cursor on the display and repeated attempts to alter the code did not fix the issues. Eventually, it was discovered that the mouse had broken hardware and would not function regardless of if the mouse module was correct. The broken mouse combined with the difficulty of building code & circuitry for a mouse led us to end up using a joystick. 
+	Some of the circuitry design was impeded by limited access to components. The 
+	vga modules were tested relatively late into the project due to limited access to 
+	the mini vga boards. This meant that we didn’t have a great visualization of the 
+	patterns until new boards were soldered. Additionally, a mouse was going to be used 
+	in order to make the cursor movements feel smoother and more intuitive. A simple 
+	test was made to track the cursor position from the mouse module and display the 
+	cursor position on the pattern display module. However, mouse movements did not 
+	translate to a moving cursor on the display and repeated attempts to alter the code 
+	did not fix the issues. Eventually, it was discovered that the mouse had broken 
+	hardware and would not function regardless of if the mouse module was correct. The 
+	broken mouse combined with the difficulty of building code & circuitry for a mouse 
+	led us to end up using a joystick. 
 \subsection{What We Learned}
 
-One major thing we learned was balancing memory use and speed. Storing things in memory allows the fpga to grab a value incredibly quickly. However, most of the ram had to be taken up by the neural network, so we had to pick and choose what we wanted to save to memory. An example of this is the canvas. On the display, the canvas takes up 392x392 pixels. If we were to save the entire canvas to memory, it would take up about 154\,kb. Since we are saving 2 canvases, that would take up about 308kb. Choosing to instead save the canvas as a 56x56 grid of cells decreases the size of one canvas from 153.7\,kb to about 3.1\,kb, a 49 times decrease. Another example is the numbers displayed by the network. It would be easy to save grids of bits for each possible digit and then call upon an address in a specific grid to output the pixel, but that would also take up quite a bit of ram. It instead makes sense to use math in order to plot out specific lines and output a pixel value depending on the position of the column & row and whatever number the network thinks the canvas is displaying.
+One major thing we learned was balancing memory use and speed. Storing things in memory 
+allows the fpga to grab a value incredibly quickly. However, most of the ram had to be 
+taken up by the neural network, so we had to pick and choose what we wanted to save to 
+memory. An example of this is the canvas. On the display, the canvas takes up 392x392 
+pixels. If we were to save the entire canvas to memory, it would take up about 154\,kb. 
+Since we are saving 2 canvases, that would take up about 308kb. Choosing to instead save 
+the canvas as a 56x56 grid of cells decreases the size of one canvas from 153.7\,kb to 
+about 3.1\,kb, a 49 times decrease. Another example is the numbers displayed by the network. 
+It would be easy to save grids of bits for each possible digit and then call upon an 
+address in a specific grid to output the pixel, but that would also take up quite a bit of 
+ram. It instead makes sense to use math in order to plot out specific lines and output a 
+pixel value depending on the position of the column & row and whatever number the network 
+thinks the canvas is displaying.
 \section{Work Division}
 
 \end{document}
