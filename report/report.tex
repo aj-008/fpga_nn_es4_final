@@ -795,26 +795,44 @@ be fast enough to give real-time predictions. Additionally, when testing the vga
 for the first time, the display was shifted a few hundred pixels to the left 
 because the hsync and vsync outputs were both 0 at incorrect timings. 
 
-	There were some issues caused by incorrect circuitry. The reset button was very 
-	inconsistent in our design because we had implemented the button in a way that 
-	would cause the wire going to the fpga to have floating values. This led to the 
-	button not working properly if it was used too frequently. Additionally, some 
-	issues encountered during testing were caused by wires being incorrectly placed, 
-	such as the 12MHz oscillator not being connected to the correct pin, which meant 
-	that the system did not have a functioning clock.
+There were some issues caused by incorrect circuitry. The reset button was very 
+inconsistent in our design because we had implemented the button in a way that 
+would cause the wire going to the fpga to have floating values. This led to the 
+button not working properly if it was used too frequently. Additionally, some 
+issues encountered during testing were caused by wires being incorrectly placed, 
+such as the 12MHz oscillator not being connected to the correct pin, which meant 
+that the system did not have a functioning clock.
   
-	Some of the circuitry design was impeded by limited access to components. The 
-	vga modules were tested relatively late into the project due to limited access to 
-	the mini vga boards. This meant that we didn’t have a great visualization of the 
-	patterns until new boards were soldered. Additionally, a mouse was going to be used 
-	in order to make the cursor movements feel smoother and more intuitive. A simple 
-	test was made to track the cursor position from the mouse module and display the 
-	cursor position on the pattern display module. However, mouse movements did not 
-	translate to a moving cursor on the display and repeated attempts to alter the code 
-	did not fix the issues. Eventually, it was discovered that the mouse had broken 
-	hardware and would not function regardless of if the mouse module was correct. The 
-	broken mouse combined with the difficulty of building code & circuitry for a mouse 
-	led us to end up using a joystick. 
+Some of the circuitry design was impeded by limited access to components. The 
+vga modules were tested relatively late into the project due to limited access to 
+the mini vga boards. This meant that we didn’t have a great visualization of the 
+patterns until new boards were soldered.
+
+The PS/2 mouse data protocol uses a data and clock line to report the mouse's button
+status, change in x and change in y to the FPGA. It uses 3 frames of 11 bits each to
+communicate button status, dx and dy. We built a 3.3 V to 5 V bidirectional level shifter
+using BS170 MOSFETs and 6.8 kohm pull-up resistors. It was needed to translate the FPGA's 
+3.3 V I/O to the mouse's 5 V data and clock lines. The mouse generates the clock, and the
+FPGA uses it to sample the data line. Initially, the driver omitted the start bit from the
+command frame and then waited for a 0xFA byte after the ACK bit, so the mouse saw a shifted
+command and never reached streaming. We fixed the transmitter to send the full 11-bit frame
+and sample the ACK on the 12th clock.
+
+We used a double flip-flop synchronizer to bring the mouse clock into the FPGA clock domain
+and a 2-sample filter to debounce it. The receiver then sampled the data line so each frame
+parsed correctly. For debugging we used the on board fpga LEDs, which showed which state the
+driver was stuck in; extra debug flags split the failures into no clocks, clocks with no ACK
+and a reset with no BAT/ID bytes. This narrowed the search, though the scope finally gave the
+decisive clue: DATA went low for 20 ms every 120 ms and CLK stayed high. The mouse was not
+clocking at all.
+
+The remaining cause was in the power wiring and the level shifter itself, not in the driver code.
+After we fixed the level-shifter wiring, the LED went green and the mouse streamed data. 
+The 5 V node still sagged to 3.7 V, though, and the wire feeding it was already heating up. That
+led us back to the mouse's own load. Finally, we found that the mouse itself was drawing too much
+current due to a short, about 5 ohms between its 5 V and GND pins. So we had to eventually 
+scratch the mouse off of the plan and use a joystick instead.
+
 \subsection{What We Learned}
 
 One major thing we learned was balancing memory use and speed. Storing things in memory 
@@ -831,5 +849,7 @@ ram. It instead makes sense to use math in order to plot out specific lines and 
 pixel value depending on the position of the column & row and whatever number the network 
 thinks the canvas is displaying.
 \section{Work Division}
+
+
 
 \end{document}
